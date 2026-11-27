@@ -60,6 +60,8 @@
     .text-zinc-500 { color: #71717a; }
     .text-emerald-400 { color: #34d399; }
     .text-emerald-500 { color: #10b981; }
+    .text-amber-400 { color: #fbbf24; }
+    .text-amber-500 { color: #f59e0b; }
     .text-red-400 { color: #f87171; }
     .text-red-500 { color: #ef4444; }
 
@@ -71,7 +73,14 @@
       border-radius: 9999px;
       overflow: hidden;
       display: flex;
-      margin-bottom: 14px;
+      margin-bottom: 10px;
+      transition: box-shadow 200ms ease;
+    }
+    .progress-bar-wrap.warn-line {
+      box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.55);
+    }
+    .progress-bar-wrap.over-line {
+      box-shadow: 0 0 0 1px rgba(248, 113, 113, 0.75);
     }
     .bar-seg {
       height: 100%;
@@ -80,6 +89,91 @@
     .bg-purple { background-color: #a855f7; }
     .bg-blue { background-color: #3b82f6; }
     .bg-orange { background-color: #ea580c; }
+    .bg-red { background-color: #ef4444; }
+    .bg-amber { background-color: #f59e0b; }
+
+    /* Live toggle & status pills */
+    .btn-live {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 1px 6px;
+      border-radius: 9999px;
+      border: 1px solid #27272a;
+      background: #202023;
+      color: #71717a;
+      font-size: 10px;
+      line-height: 14px;
+      cursor: pointer;
+      transition: all 150ms ease;
+    }
+    .btn-live:hover {
+      border-color: #3f3f46;
+      color: #d4d4d8;
+    }
+    .btn-live.active {
+      border-color: rgba(52, 211, 153, 0.35);
+      background: rgba(16, 185, 129, 0.1);
+      color: #34d399;
+    }
+    .live-dot {
+      width: 5px;
+      height: 5px;
+      border-radius: 9999px;
+      background: #52525b;
+      flex-shrink: 0;
+    }
+    .btn-live.active .live-dot {
+      background: #34d399;
+      box-shadow: 0 0 5px rgba(52, 211, 153, 0.7);
+    }
+    .metrics-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      margin-top: 4px;
+    }
+    .metric-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: #202023;
+      border: 1px solid #27272a;
+      font-size: 10px;
+      line-height: 15px;
+      color: #a1a1aa;
+    }
+    .metric-pill.good {
+      color: #34d399;
+      border-color: rgba(52, 211, 153, 0.3);
+      background: rgba(16, 185, 129, 0.08);
+    }
+    .metric-pill.warn {
+      color: #fbbf24;
+      border-color: rgba(251, 191, 36, 0.35);
+      background: rgba(245, 158, 11, 0.1);
+    }
+    .metric-pill.danger {
+      color: #f87171;
+      border-color: rgba(248, 113, 113, 0.4);
+      background: rgba(239, 68, 68, 0.1);
+    }
+    .compacted-banner {
+      display: none;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 8px;
+      padding: 5px 8px;
+      border-radius: 6px;
+      border: 1px solid rgba(251, 191, 36, 0.35);
+      background: rgba(245, 158, 11, 0.1);
+      color: #fbbf24;
+      font-size: 10px;
+      line-height: 14px;
+    }
 
     .color-dot {
       width: 8px;
@@ -174,14 +268,18 @@
     <div class="flex items-center justify-between text-xs text-zinc-400 font-medium" style="margin-bottom: 8px;">
       <div class="flex items-center gap-1 text-zinc-300">
         <span class="font-medium">Context</span>
-        <button id="btn-refresh" onclick="triggerRefresh()" title="Refresh" class="btn-refresh">
+        <button id="btn-refresh" onclick="triggerRefresh()" title="Refresh now" class="btn-refresh">
           <svg id="refresh-icon" class="refresh-icon" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 12a7 7 0 1 1-2-5m0-4v4h-4" />
           </svg>
         </button>
+        <button id="btn-live" onclick="toggleAutoRefresh()" title="Toggle live auto-refresh while panel is visible" class="btn-live active">
+          <span class="live-dot"></span>
+          <span id="live-label">Live</span>
+        </button>
       </div>
       <span id="header-capacity" class="num text-11 text-zinc-500">--</span>
-      <span id="line-wrap" class="num text-11 text-zinc-500" style="display:none; align-items:center; gap:4px;" title="Your own temporary compress line (in k tokens). Not an official limit. Saved per model group.">
+      <span id="line-wrap" class="num text-11 text-zinc-500" style="display:none; align-items:center; gap:4px;" title="Your own compress line (in k tokens). Not an official limit. Saved locally per model group.">
         <span id="line-pct" class="text-zinc-300">--%</span>
         <span>of line</span>
         <input id="line-input" type="number" min="1" max="5000" step="1" value="100" aria-label="Compress line in k tokens">
@@ -189,14 +287,23 @@
       </span>
     </div>
 
+    <!-- Compacted Banner (shown after CHECKPOINT until next PLANNER_RESPONSE) -->
+    <div id="compacted-banner" class="compacted-banner">
+      <span>Compacted · showing pre-compaction context until next reply</span>
+    </div>
+
     <!-- Usage summary for Current Window: model name on its own line above the number -->
     <div id="model-tag" class="text-11 num text-zinc-500" style="margin-bottom: 2px; word-break: break-word;">--</div>
     <div style="margin-bottom: 10px;">
       <div id="usage-pct" class="text-xl font-bold tracking-tight text-white num">--</div>
+      <div id="metrics-row" class="metrics-row num" style="display:none;">
+        <span id="pill-delta" class="metric-pill" style="display:none;"></span>
+        <span id="pill-cache" class="metric-pill" style="display:none;"></span>
+      </div>
     </div>
 
     <!-- Multi-color Segmented Progress Bar -->
-    <div class="progress-bar-wrap">
+    <div id="progress-bar-wrap" class="progress-bar-wrap">
       <div id="bar-cached" style="width: 0%;" class="bar-seg bg-purple" title="Cache Read"></div>
       <div id="bar-input" style="width: 0%;" class="bar-seg bg-blue" title="Input"></div>
       <div id="bar-output" style="width: 0%;" class="bar-seg bg-orange" title="Last Output"></div>
@@ -240,8 +347,8 @@
 
       <div class="flex items-center justify-between row-free-space" style="padding: 6px 0 2px 0;">
         <div class="flex items-center gap-2">
-          <span class="color-dot-free"></span>
-          <span class="text-zinc-500">Until compress line</span>
+          <span id="dot-free" class="color-dot-free"></span>
+          <span id="lbl-free" class="text-zinc-500">Until compress line</span>
         </div>
         <div class="num text-right space-x">
           <span id="val-free" class="text-zinc-500">--</span>
@@ -302,9 +409,25 @@ let currentGroup = null;
 let quotaCache = Object.create(null);
 let lastStatusData = null;
 let wakeTimer = null;
+let liveTimer = null;
+let refreshInFlight = false;
+let autoRefreshEnabled = true;
+let lastQuotaFetchAt = 0;
+let lastSettingsSyncAt = 0;
+let lastObservedSignature = null;
+
+const LIVE_POLL_MS = 2500;
+const QUOTA_TTL_MS = 60000;
+const SETTINGS_SYNC_TTL_MS = 15000;
 
 const $ = id => document.getElementById(id);
-const fmt = value => value == null ? '--' : value >= 1e6 ? (value / 1e6).toFixed(1) + 'M' : value >= 1e3 ? (value / 1e3).toFixed(1) + 'k' : String(value);
+const fmt = value => {
+  if (value == null) return '--';
+  const sign = value < 0 ? '-' : '';
+  const abs = Math.abs(value);
+  return sign + (abs >= 1e6 ? (abs / 1e6).toFixed(1) + 'M' : abs >= 1e3 ? (abs / 1e3).toFixed(1) + 'k' : String(abs));
+};
+const fmtSigned = value => value == null ? '--' : `${value > 0 ? '+' : ''}${fmt(value)}`;
 const validId = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value);
 
 function resolveClientConversationId() {
@@ -335,6 +458,39 @@ let serverSettingsLoaded = false;
 const lineGroupOf = model => groupOf(model) || 'default';
 const lineStoreKey = model => `compressLineK:group:${lineGroupOf(model)}`;
 const validLineK = v => Number.isFinite(v) && v >= 1 && v <= 5000;
+function updateLiveButtonUI() {
+  const btn = $('btn-live');
+  const lbl = $('live-label');
+  if (!btn || !lbl) return;
+  btn.classList.toggle('active', autoRefreshEnabled);
+  lbl.textContent = autoRefreshEnabled ? 'Live' : 'Paused';
+}
+function stopLivePolling() {
+  if (liveTimer) {
+    clearInterval(liveTimer);
+    liveTimer = null;
+  }
+}
+function syncLivePolling() {
+  stopLivePolling();
+  if (!autoRefreshEnabled || document.hidden) return;
+  liveTimer = setInterval(() => {
+    if (!document.hidden && !refreshInFlight) {
+      refreshContextData({ background: true });
+    }
+  }, LIVE_POLL_MS);
+}
+function toggleAutoRefresh() {
+  autoRefreshEnabled = !autoRefreshEnabled;
+  updateLiveButtonUI();
+  syncLivePolling();
+  post('/api/settings', { autoRefresh: autoRefreshEnabled })
+    .then(res => { if (res?.settings) applyServerSettings(res.settings); })
+    .catch(() => {});
+  if (autoRefreshEnabled) {
+    refreshContextData({ forceQuota: true, forceSettings: true });
+  }
+}
 function applyServerSettings(settings) {
   if (!settings || typeof settings !== 'object') return;
   const lines = settings.compressLines;
@@ -347,12 +503,22 @@ function applyServerSettings(settings) {
       }
     }
   }
+  if (typeof settings.autoRefresh === 'boolean') {
+    autoRefreshEnabled = settings.autoRefresh;
+    updateLiveButtonUI();
+    syncLivePolling();
+  }
   serverSettingsLoaded = true;
 }
-async function syncSettingsFromServer() {
+async function syncSettingsFromServer(force = false) {
+  const now = Date.now();
+  if (!force && serverSettingsLoaded && now - lastSettingsSyncAt < SETTINGS_SYNC_TTL_MS) return;
   try {
     const res = await post('/api/settings', {});
-    if (res?.settings) applyServerSettings(res.settings);
+    if (res?.settings) {
+      applyServerSettings(res.settings);
+      lastSettingsSyncAt = Date.now();
+    }
   } catch {}
 }
 function getLineK(model) {
@@ -378,14 +544,24 @@ function setBadge(message) {
 function clearContext(status) {
   $('header-capacity').textContent = messageFor(status);
   $('line-wrap').style.display = 'none';
+  $('compacted-banner').style.display = 'none';
   $('usage-pct').textContent = '--';
   $('model-tag').textContent = status === 'awaiting_usage' ? 'Awaiting usage data' : '--';
+  $('metrics-row').style.display = 'none';
+  $('pill-delta').style.display = 'none';
+  $('pill-cache').style.display = 'none';
+  $('progress-bar-wrap').classList.remove('warn-line', 'over-line');
   for (const part of ['cached', 'input', 'output']) {
     $(`bar-${part}`).style.width = '0%';
     $(`val-${part}`).textContent = '--';
     $(`pct-${part}`).textContent = '--%';
   }
+  $('dot-free').className = 'color-dot-free';
+  $('lbl-free').className = 'text-zinc-500';
+  $('lbl-free').textContent = 'Until compress line';
+  $('val-free').className = 'text-zinc-500';
   $('val-free').textContent = '--';
+  $('pct-free').className = 'font-semibold text-zinc-400 w-fixed-pct';
   $('pct-free').textContent = '--%';
 }
 
@@ -393,27 +569,95 @@ function renderContext(data) {
   if (data.contextStatus !== 'ready') {
     clearContext(data.contextStatus);
     if (data.modelName) $('model-tag').textContent = data.modelName;
+    $('compacted-banner').style.display = data.compacted ? 'flex' : 'none';
     return;
   }
   const lineK = getLineK(data.modelName);
   const cap = lineK * 1000;
+  const ratio = cap > 0 ? data.totalUsed / cap : 0;
+  const isOver = ratio >= 1;
+  const isWarn = !isOver && ratio >= 0.8;
+
   $('header-capacity').textContent = '';
   $('line-wrap').style.display = 'inline-flex';
+  $('compacted-banner').style.display = data.compacted ? 'flex' : 'none';
   if (document.activeElement !== $('line-input')) $('line-input').value = lineK;
-  $('line-pct').textContent = `${(data.totalUsed / cap * 100).toFixed(1)}%`;
+
+  const linePctEl = $('line-pct');
+  linePctEl.textContent = `${(ratio * 100).toFixed(1)}%`;
+  linePctEl.className = isOver ? 'text-red-400 font-semibold' : isWarn ? 'text-amber-400 font-semibold' : 'text-zinc-300';
+
   $('usage-pct').textContent = `${fmt(data.totalUsed)} tokens`;
   $('usage-pct').title = `Exact estimate: ${data.totalUsed} (Input + Cache Read + Last Output)`;
   $('model-tag').textContent = data.modelName || 'Unknown model';
+
+  // Turn delta & cache hit rate pills
+  let hasMetrics = false;
+  const deltaEl = $('pill-delta');
+  if (typeof data.delta === 'number' && Number.isFinite(data.delta)) {
+    deltaEl.style.display = 'inline-flex';
+    deltaEl.textContent = `${fmtSigned(data.delta)} vs prev`;
+    deltaEl.title = `Context change vs previous reply: ${data.delta > 0 ? '+' : ''}${data.delta} tokens`;
+    deltaEl.className = data.delta < 0
+      ? 'metric-pill good'
+      : data.delta >= 20000
+        ? 'metric-pill warn'
+        : 'metric-pill';
+    hasMetrics = true;
+  } else {
+    deltaEl.style.display = 'none';
+  }
+
+  const cacheEl = $('pill-cache');
+  if (typeof data.cacheHitRate === 'number' && Number.isFinite(data.cacheHitRate)) {
+    cacheEl.style.display = 'inline-flex';
+    const roundedCache = Math.round(data.cacheHitRate);
+    cacheEl.textContent = data.cacheDropped ? `${roundedCache}% cache · miss` : `${roundedCache}% cache`;
+    cacheEl.title = `Prompt cache hit rate: ${data.cacheHitRate.toFixed(1)}% (Cache Read / (Input + Cache Read))`;
+    cacheEl.className = data.cacheDropped
+      ? 'metric-pill danger'
+      : data.cacheHitRate >= 60
+        ? 'metric-pill good'
+        : 'metric-pill';
+    hasMetrics = true;
+  } else {
+    cacheEl.style.display = 'none';
+  }
+  $('metrics-row').style.display = hasMetrics ? 'flex' : 'none';
+
+  // Normalize bar scale when totalUsed exceeds compress line so segments never distort or clip
+  const barWrap = $('progress-bar-wrap');
+  barWrap.classList.toggle('warn-line', isWarn);
+  barWrap.classList.toggle('over-line', isOver);
+  const barDenom = Math.max(cap, data.totalUsed || 0);
   for (const [part, field] of [['cached', 'cachedTokens'], ['input', 'inputTokens'], ['output', 'outputTokens']]) {
     const value = data.breakdown?.[field];
-    const pct = cap && value != null ? (value / cap * 100).toFixed(1) : null;
-    $(`bar-${part}`).style.width = pct ? `${Math.min(100, Number(pct))}%` : '0%';
+    const barPct = barDenom && value != null ? (value / barDenom * 100) : 0;
+    const linePct = cap && value != null ? (value / cap * 100).toFixed(1) : null;
+    $(`bar-${part}`).style.width = `${Math.min(100, Math.max(0, barPct)).toFixed(2)}%`;
     $(`val-${part}`).textContent = fmt(value);
-    $(`pct-${part}`).textContent = pct ? `${pct}%` : '--%';
+    $(`pct-${part}`).textContent = linePct ? `${linePct}%` : '--%';
   }
-  const left = Math.max(0, cap - data.totalUsed);
-  $('val-free').textContent = fmt(left);
-  $('pct-free').textContent = `${(left / cap * 100).toFixed(1)}%`;
+
+  if (isOver) {
+    const over = data.totalUsed - cap;
+    $('dot-free').className = 'color-dot bg-red';
+    $('lbl-free').className = 'text-red-400 font-medium';
+    $('lbl-free').textContent = 'Over compress line';
+    $('val-free').className = 'text-red-400';
+    $('val-free').textContent = `+${fmt(over)}`;
+    $('pct-free').className = 'font-semibold text-red-400 w-fixed-pct';
+    $('pct-free').textContent = `+${(over / cap * 100).toFixed(1)}%`;
+  } else {
+    const left = Math.max(0, cap - data.totalUsed);
+    $('dot-free').className = isWarn ? 'color-dot bg-amber' : 'color-dot-free';
+    $('lbl-free').className = isWarn ? 'text-amber-400' : 'text-zinc-500';
+    $('lbl-free').textContent = 'Until compress line';
+    $('val-free').className = isWarn ? 'text-amber-400' : 'text-zinc-500';
+    $('val-free').textContent = fmt(left);
+    $('pct-free').className = isWarn ? 'font-semibold text-amber-400 w-fixed-pct' : 'font-semibold text-zinc-400 w-fixed-pct';
+    $('pct-free').textContent = `${(left / cap * 100).toFixed(1)}%`;
+  }
 }
 
 function renderBucket(kind, bucket) {
@@ -442,75 +686,107 @@ async function post(path, body) {
   return res.json();
 }
 
-async function refreshContextData() {
+async function refreshContextData(options = {}) {
+  const { background = false, forceQuota = false, forceSettings = false } = options;
+  if (background && refreshInFlight) return;
   const id = ++requestId;
-  const binding = resolveClientConversationId();
-  const key = keyOf(binding);
-  const isCurrent = () => {
-    if (id !== requestId) return false;
-    const live = resolveClientConversationId();
-    if (keyOf(live) === key) return true;
-    displayedKey = keyOf(live);
-    currentGroup = null;
-    quotaCache = Object.create(null);
-    lastStatusData = null;
-    clearContext(live.status === 'valid' ? 'unavailable' : live.status);
-    renderQuota(null);
-    return false;
-  };
-  if (displayedKey !== key) {
-    displayedKey = key;
-    currentGroup = null;
-    quotaCache = Object.create(null);
-    clearContext(binding.status === 'valid' ? 'unavailable' : binding.status);
-    renderQuota(null);
-  }
-  if (binding.status !== 'valid') return;
-  await syncSettingsFromServer();
-  if (!isCurrent()) return;
-  let data;
+  refreshInFlight = true;
   try {
-    data = await post('/api/status', { conversationId: binding.id });
-    if (!isCurrent()) return;
-    if (data.conversationId !== binding.id) throw new Error('Session mismatch');
-    lastStatusData = data;
-    renderContext(data);
-  } catch {
-    if (isCurrent()) setBadge('Refresh failed');
-    return;
-  }
-  const group = groupOf(data.modelName);
-  if (group !== currentGroup) {
-    currentGroup = group;
-    renderQuota(group);
-  }
-  if (!group) return;
-  try {
-    const result = await post('/api/quotas', {});
-    if (!isCurrent()) return;
-    if (result.lastFetchSuccess === true) {
-      const next = Object.create(null);
-      for (const name of ['gemini', 'argon', 'claude']) if (result[name]) next[name] = result[name];
-      quotaCache = next;
+    const binding = resolveClientConversationId();
+    const key = keyOf(binding);
+    const isCurrent = () => {
+      if (id !== requestId) return false;
+      const live = resolveClientConversationId();
+      if (keyOf(live) === key) return true;
+      displayedKey = keyOf(live);
+      currentGroup = null;
+      quotaCache = Object.create(null);
+      lastStatusData = null;
+      lastObservedSignature = null;
+      clearContext(live.status === 'valid' ? 'unavailable' : live.status);
+      renderQuota(null);
+      return false;
+    };
+    if (displayedKey !== key) {
+      displayedKey = key;
+      currentGroup = null;
+      quotaCache = Object.create(null);
+      lastObservedSignature = null;
+      lastQuotaFetchAt = 0;
+      clearContext(binding.status === 'valid' ? 'unavailable' : binding.status);
+      renderQuota(null);
     }
-    renderQuota(group, result.lastFetchSuccess !== true);
-  } catch {
-    if (isCurrent()) renderQuota(group, true);
+    if (binding.status !== 'valid') return;
+    await syncSettingsFromServer(forceSettings || !background);
+    if (!isCurrent()) return;
+    let data;
+    try {
+      data = await post('/api/status', { conversationId: binding.id });
+      if (!isCurrent()) return;
+      if (data.conversationId !== binding.id) throw new Error('Session mismatch');
+      lastStatusData = data;
+      renderContext(data);
+    } catch {
+      if (isCurrent()) setBadge('Refresh failed');
+      return;
+    }
+    const sig = `${data.modelName || ''}|${data.totalUsed ?? ''}|${data.turnCount ?? ''}|${data.compacted ? 1 : 0}`;
+    const usageChanged = lastObservedSignature !== null && sig !== lastObservedSignature;
+    lastObservedSignature = sig;
+
+    const group = data.modelGroup || groupOf(data.modelName);
+    const groupChanged = group !== currentGroup;
+    if (groupChanged) {
+      currentGroup = group;
+      renderQuota(group);
+    }
+    if (!group) return;
+
+    const quotaStale = Date.now() - lastQuotaFetchAt >= QUOTA_TTL_MS;
+    const shouldFetchQuota = forceQuota || !background || groupChanged || usageChanged || quotaStale || !quotaCache[group];
+    if (!shouldFetchQuota) return;
+
+    try {
+      const result = await post('/api/quotas', {});
+      if (!isCurrent()) return;
+      if (result.lastFetchSuccess === true) {
+        const next = Object.create(null);
+        for (const name of ['gemini', 'argon', 'claude']) if (result[name]) next[name] = result[name];
+        quotaCache = next;
+        lastQuotaFetchAt = Date.now();
+      }
+      renderQuota(group, result.lastFetchSuccess !== true);
+    } catch {
+      if (isCurrent()) renderQuota(group, true);
+    }
+  } finally {
+    if (id === requestId) refreshInFlight = false;
   }
 }
 
 async function triggerRefresh() {
   const icon = $('refresh-icon');
   icon?.classList.add('rotate-180');
-  await refreshContextData();
+  await refreshContextData({ forceQuota: true, forceSettings: true });
   setTimeout(() => icon?.classList.remove('rotate-180'), 500);
 }
 
 function scheduleWakeRefresh() {
-  if (document.hidden || wakeTimer) return;
-  wakeTimer = setTimeout(() => { wakeTimer = null; if (!document.hidden) refreshContextData(); }, 150);
+  if (document.hidden) {
+    stopLivePolling();
+    return;
+  }
+  syncLivePolling();
+  if (wakeTimer) return;
+  wakeTimer = setTimeout(() => {
+    wakeTimer = null;
+    if (!document.hidden) refreshContextData({ forceQuota: true, forceSettings: true });
+  }, 150);
 }
-document.addEventListener('DOMContentLoaded', refreshContextData);
+document.addEventListener('DOMContentLoaded', () => {
+  updateLiveButtonUI();
+  refreshContextData({ forceQuota: true, forceSettings: true }).finally(syncLivePolling);
+});
 document.addEventListener('visibilitychange', scheduleWakeRefresh);
 window.addEventListener('focus', scheduleWakeRefresh);
 $('line-input').addEventListener('change', () => {
