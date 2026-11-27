@@ -1,3 +1,5 @@
+> **Fork Notice / 分支说明**：This is a fork of [`aegithalosss/antigravity-context-monitor`](https://github.com/aegithalosss/antigravity-context-monitor) (`v1.0.3`) by **Aegithalos (`@aegithalosss`)**. See [**FORK_CHANGES.md**](./FORK_CHANGES.md) for the improvements maintained in this fork.
+
 # Antigravity Context & Quota Monitor v1.0.3
 
 一个用于 Antigravity IDE 的本地侧边栏小工具，用来查看**当前对话窗口的上下文 Token 估算用量**、**自定义的手动压缩提醒线（Compress Line）**，以及**当前模型所属分组的剩余配额（Quota）**。
