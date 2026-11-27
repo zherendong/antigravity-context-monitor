@@ -1,0 +1,292 @@
+import { closeSync, existsSync, openSync, readSync, realpathSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { resolve, sep } from 'node:path';
+
+export const READ_CHUNK_BYTES = 256 * 1024;
+export const DEFAULT_MAX_CACHE_ENTRIES = 32;
+
+export function isValidConversationId(id) {
+  return typeof id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(id);
+}
+
+export function resolveSessionId(explicitInput) {
+  if (explicitInput === undefined || explicitInput === null || explicitInput === '') {
+    return { status: 'unbound', id: null };
+  }
+  return isValidConversationId(explicitInput)
+    ? { status: 'valid', id: explicitInput }
+    : { status: 'invalid_id', id: null };
+}
+
+export function getBrainDir(env = process.env) {
+  const customDataDir = typeof env?.ANTIGRAVITY_EXECUTABLE_DATA_DIR === 'string'
+    ? env.ANTIGRAVITY_EXECUTABLE_DATA_DIR.trim()
+    : '';
+  if (customDataDir) {
+    return resolve(customDataDir, 'brain');
+  }
+  return resolve(homedir(), '.gemini', 'antigravity', 'brain');
+}
+
+export function getTranscriptPath(validId, brainDirOverride = null) {
+  if (!validId || !isValidConversationId(validId)) return null;
+
+  const brainDir = brainDirOverride ? resolve(brainDirOverride) : getBrainDir();
+  const targetPath = resolve(brainDir, validId, '.system_generated', 'logs', 'transcript.jsonl');
+
+  if (!targetPath.startsWith(brainDir + sep)) {
+    return null;
+  }
+
+  if (!existsSync(targetPath)) {
+    return null;
+  }
+
+  try {
+    const realBrainDir = realpathSync(brainDir);
+    const realTargetPath = realpathSync(targetPath);
+    if (!realTargetPath.startsWith(realBrainDir + sep)) {
+      return null;
+    }
+    return realTargetPath;
+  } catch {
+    return null;
+  }
+}
+
+export function modelFromSettings(content) {
+  const block = content.match(/<USER_SETTINGS_CHANGE>([\s\S]*?)<\/USER_SETTINGS_CHANGE>/);
+  if (!block) return null;
+  // Host format: "The user changed setting `Model Selection` from X to Y. No need to ..."
+  const sentence = block[1].match(/changed setting\s+`?Model Selection`?\s+from\s+[\s\S]+?\s+to\s+([\s\S]+?)\.(?:\s|$)/i);
+  const fromSentence = sentence?.[1]?.trim();
+  if (fromSentence && !/^none$/i.test(fromSentence)) return fromSentence;
+  const field = block[1].match(/(?:^|[\n,;])\s*model\s*:\s*([^\n,;<]+)/i);
+  return field?.[1]?.trim() || null;
+}
+
+export function validCount(value) {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+}
+
+// "Claude Opus 5.5 (Medium)" -> "claude-opus-5-5-medium", only used to compare with the response model id.
+export function toModelId(name) {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+}
+
+// Relaxed model -> quota group matcher (handles prefixed IDs like "models/gemini-4-neon-xhigh" or "anthropic/claude-opus-5-5").
+export function matchQuotaGroup(modelName) {
+  if (typeof modelName !== 'string' || !modelName.trim()) return null;
+  if (/(?:^|[^a-z0-9])(gemini|orchestrator|argon|carbon|neon|hydrogen)(?:[^a-z0-9]|$)/i.test(modelName)) {
+    return 'gemini';
+  }
+  if (/(?:^|[^a-z0-9])(claude|gpt|sonnet|opus|haiku)(?:[^a-z0-9]|$)/i.test(modelName)) {
+    return 'claude';
+  }
+  return null;
+}
+
+export function createParserState() {
+  return {
+    settingName: null,
+    responseModel: null,
+    usage: null,
+    lastValidTotal: null,
+    delta: null,
+    turnCount: 0,
+    hadCacheBefore: false,
+    cacheDropped: false,
+    awaiting: false,
+    compacted: false,
+    compactionCount: 0
+  };
+}
+
+function cloneParserState(state) {
+  return {
+    ...state,
+    usage: state.usage ? { ...state.usage } : null
+  };
+}
+
+export function feedTranscriptLine(state, line) {
+  if (!line || !line.trim()) return;
+  let event;
+  try {
+    event = JSON.parse(line);
+  } catch {
+    return;
+  }
+  if (!event || typeof event !== 'object') return;
+
+  if (event.type === 'USER_INPUT' && typeof event.content === 'string') {
+    const setting = modelFromSettings(event.content);
+    if (setting) {
+      state.settingName = setting;
+      state.responseModel = null;
+      state.usage = null;
+      state.awaiting = true;
+    }
+  } else if (event.type === 'CHECKPOINT') {
+    state.compacted = true;
+    state.compactionCount += 1;
+    state.hadCacheBefore = false;
+    state.cacheDropped = false;
+  } else if (event.type === 'PLANNER_RESPONSE') {
+    // Older hosts have no model field; then the setting name is kept as before.
+    if (typeof event.model === 'string' && event.model.trim()) {
+      state.responseModel = event.model.trim();
+    }
+    const fields = [event.input_tokens, event.cache_read_tokens, event.output_tokens];
+    // All three fields are required; malformed or absent counts are unknown, never zero.
+    if (fields.every(validCount)) {
+      const nextUsage = { inputTokens: fields[0], cachedTokens: fields[1], outputTokens: fields[2] };
+      const nextTotal = nextUsage.inputTokens + nextUsage.cachedTokens + nextUsage.outputTokens;
+      state.delta = state.lastValidTotal === null ? null : nextTotal - state.lastValidTotal;
+      state.lastValidTotal = nextTotal;
+      state.turnCount += 1;
+      state.cacheDropped = nextUsage.cachedTokens === 0 && nextUsage.inputTokens > 0 && state.hadCacheBefore;
+      if (nextUsage.cachedTokens > 0) {
+        state.hadCacheBefore = true;
+      }
+      state.usage = nextUsage;
+      state.awaiting = false;
+      state.compacted = false;
+    } else {
+      state.usage = null;
+      state.awaiting = true;
+    }
+  }
+}
+
+export function finalizeParserState(state) {
+  // The response model wins; the readable setting name is shown only when it matches (or no response yet).
+  let modelName = state.settingName;
+  if (state.responseModel && (!state.settingName || toModelId(state.settingName) !== toModelId(state.responseModel))) {
+    modelName = state.responseModel;
+  }
+  const usage = state.usage ? { ...state.usage } : null;
+  const totalUsed = usage ? usage.inputTokens + usage.cachedTokens + usage.outputTokens : null;
+  const promptTokens = usage ? usage.inputTokens + usage.cachedTokens : 0;
+  const cacheHitRate = usage && promptTokens > 0
+    ? Number(((usage.cachedTokens / promptTokens) * 100).toFixed(1))
+    : null;
+
+  return {
+    modelName,
+    modelGroup: matchQuotaGroup(modelName),
+    usage,
+    totalUsed,
+    delta: usage ? state.delta : null,
+    turnCount: state.turnCount,
+    cacheHitRate,
+    cacheDropped: usage ? state.cacheDropped : false,
+    awaiting: state.awaiting,
+    compacted: state.compacted,
+    compactionCount: state.compactionCount
+  };
+}
+
+export function parseUsage(content) {
+  const state = createParserState();
+  for (const line of String(content || '').split('\n')) {
+    feedTranscriptLine(state, line);
+  }
+  return finalizeParserState(state);
+}
+
+function consumeBufferIntoState(state, existingRemainder, chunk) {
+  const combined = existingRemainder.length > 0 ? Buffer.concat([existingRemainder, chunk]) : chunk;
+  let start = 0;
+  for (let i = 0; i < combined.length; i++) {
+    if (combined[i] === 0x0a) {
+      const end = i > start && combined[i - 1] === 0x0d ? i - 1 : i;
+      if (end > start) {
+        feedTranscriptLine(state, combined.subarray(start, end).toString('utf-8'));
+      }
+      start = i + 1;
+    }
+  }
+  return start < combined.length ? Buffer.from(combined.subarray(start)) : Buffer.alloc(0);
+}
+
+export function createTranscriptReader({ maxEntries = DEFAULT_MAX_CACHE_ENTRIES, chunkBytes = READ_CHUNK_BYTES } = {}) {
+  const cache = new Map();
+
+  function touchCache(key, entry) {
+    cache.delete(key);
+    cache.set(key, entry);
+    if (cache.size > maxEntries) {
+      const oldestKey = cache.keys().next().value;
+      cache.delete(oldestKey);
+    }
+  }
+
+  function snapshot(entry) {
+    if (entry.remainder.length === 0) {
+      return finalizeParserState(entry.state);
+    }
+    // Tentatively parse a trailing line without newline without mutating committed parser state.
+    const tentative = cloneParserState(entry.state);
+    feedTranscriptLine(tentative, entry.remainder.toString('utf-8'));
+    return finalizeParserState(tentative);
+  }
+
+  function read(filePath) {
+    const stat = statSync(filePath);
+    let entry = cache.get(filePath);
+
+    const sameFile = entry && entry.ino === stat.ino;
+    if (sameFile && entry.size === stat.size && entry.mtimeMs === stat.mtimeMs) {
+      touchCache(filePath, entry);
+      return { ...snapshot(entry), cacheHit: true, bytesRead: 0 };
+    }
+
+    let offset = 0;
+    let bytesReadTotal = 0;
+    if (sameFile && stat.size > entry.size) {
+      offset = entry.offset;
+    } else {
+      entry = {
+        ino: stat.ino,
+        size: 0,
+        mtimeMs: 0,
+        offset: 0,
+        remainder: Buffer.alloc(0),
+        state: createParserState()
+      };
+    }
+
+    const bytesToRead = stat.size - offset;
+    if (bytesToRead > 0) {
+      const fd = openSync(filePath, 'r');
+      try {
+        const readSize = Math.min(chunkBytes, bytesToRead);
+        const buf = Buffer.allocUnsafe(readSize);
+        let pos = offset;
+        while (pos < stat.size) {
+          const want = Math.min(buf.length, stat.size - pos);
+          const n = readSync(fd, buf, 0, want, pos);
+          if (n <= 0) break;
+          pos += n;
+          bytesReadTotal += n;
+          entry.remainder = consumeBufferIntoState(entry.state, entry.remainder, buf.subarray(0, n));
+        }
+        entry.offset = pos;
+      } finally {
+        closeSync(fd);
+      }
+    }
+
+    entry.size = stat.size;
+    entry.mtimeMs = stat.mtimeMs;
+    touchCache(filePath, entry);
+    return { ...snapshot(entry), cacheHit: false, bytesRead: bytesReadTotal };
+  }
+
+  function clear() {
+    cache.clear();
+  }
+
+  return { read, clear, get size() { return cache.size; } };
+}

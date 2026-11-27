@@ -1,54 +1,21 @@
 import { SidecarApp } from 'sidecar_sdk';
-import { readFileSync, existsSync, realpathSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { dirname, join, resolve, sep } from 'node:path';
-import { homedir } from 'node:os';
+import { dirname, join } from 'node:path';
 import http from 'node:http';
+import {
+  createTranscriptReader,
+  getTranscriptPath,
+  resolveSessionId
+} from './lib.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const app = new SidecarApp();
+const transcriptReader = createTranscriptReader();
 
 app.page('/', () => {
   return readFileSync(join(__dirname, 'index.html'), 'utf-8');
 });
-
-function isValidConversationId(id) {
-  return typeof id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(id);
-}
-
-function resolveSessionId(explicitInput) {
-  if (explicitInput === undefined || explicitInput === null || explicitInput === '')
-    return { status: 'unbound', id: null };
-  return isValidConversationId(explicitInput)
-    ? { status: 'valid', id: explicitInput }
-    : { status: 'invalid_id', id: null };
-}
-
-function getTranscriptPath(validId) {
-  if (!validId || !isValidConversationId(validId)) return null;
-
-  const brainDir = resolve(homedir(), '.gemini', 'antigravity', 'brain');
-  const targetPath = resolve(brainDir, validId, '.system_generated', 'logs', 'transcript.jsonl');
-
-  if (!targetPath.startsWith(brainDir + sep)) {
-    return null;
-  }
-
-  if (!existsSync(targetPath)) {
-    return null;
-  }
-
-  try {
-    const realBrainDir = realpathSync(brainDir);
-    const realTargetPath = realpathSync(targetPath);
-    if (!realTargetPath.startsWith(realBrainDir + sep)) {
-      return null;
-    }
-    return realTargetPath;
-  } catch {
-    return null;
-  }
-}
 
 function parseBucket(b) {
   if (!b) return null;
@@ -181,78 +148,37 @@ async function getQuotaSummary() {
   return freshQuotas ? { ...freshQuotas, lastFetchSuccess: true } : { lastFetchSuccess: false };
 }
 
-function modelFromSettings(content) {
-  const block = content.match(/<USER_SETTINGS_CHANGE>([\s\S]*?)<\/USER_SETTINGS_CHANGE>/);
-  if (!block) return null;
-  // Host format: "The user changed setting `Model Selection` from X to Y. No need to ..."
-  const sentence = block[1].match(/changed setting\s+`?Model Selection`?\s+from\s+[\s\S]+?\s+to\s+([\s\S]+?)\.(?:\s|$)/i);
-  const fromSentence = sentence?.[1]?.trim();
-  if (fromSentence && !/^none$/i.test(fromSentence)) return fromSentence;
-  const field = block[1].match(/(?:^|[\n,;])\s*model\s*:\s*([^\n,;<]+)/i);
-  return field?.[1]?.trim() || null;
-}
-
-function validCount(value) {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0;
-}
-
-// "Claude Opus 5.5 (Medium)" -> "claude-opus-5-5-medium", only used to compare with the response model id.
-function toModelId(name) {
-  return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-}
-
-function parseUsage(content) {
-  let settingName = null;
-  let responseModel = null; // model id from the latest PLANNER_RESPONSE after the latest setting change
-  let usage = null;
-  let awaiting = false;
-  for (const line of content.split('\n')) {
-    let event;
-    try { event = JSON.parse(line); } catch { continue; }
-    if (event?.type === 'USER_INPUT' && typeof event.content === 'string') {
-      const setting = modelFromSettings(event.content);
-      if (setting) { settingName = setting; responseModel = null; usage = null; awaiting = true; }
-    } else if (event?.type === 'PLANNER_RESPONSE') {
-      // Older hosts have no model field; then the setting name is kept as before.
-      if (typeof event.model === 'string' && event.model.trim()) responseModel = event.model.trim();
-      const fields = [event.input_tokens, event.cache_read_tokens, event.output_tokens];
-      // All three fields are required; malformed or absent counts are unknown, never zero.
-      if (fields.every(validCount)) {
-        usage = { inputTokens: fields[0], cachedTokens: fields[1], outputTokens: fields[2] };
-        awaiting = false;
-      } else {
-        usage = null;
-        awaiting = true;
-      }
-    }
-  }
-  // The response model wins; the readable setting name is shown only when it matches (or no response yet).
-  let modelName = settingName;
-  if (responseModel && (!settingName || toModelId(settingName) !== toModelId(responseModel))) modelName = responseModel;
-  return { modelName, usage, awaiting };
-}
-
 function handleStatus(params) {
   const validContainer = params === undefined || (params !== null && typeof params === 'object' && !Array.isArray(params));
   const session = validContainer ? resolveSessionId(params?.conversationId) : { status: 'invalid_id', id: null };
   let contextStatus = session.status;
-  let modelName = null;
-  let usage = null;
+  let parsed = null;
   if (session.status === 'valid') {
     const path = getTranscriptPath(session.id);
     if (path) {
       try {
-        const parsed = parseUsage(readFileSync(path, 'utf-8'));
-        modelName = parsed.modelName;
-        usage = parsed.usage;
-        contextStatus = usage ? 'ready' : parsed.awaiting ? 'awaiting_usage' : 'unavailable';
-      } catch { contextStatus = 'unavailable'; }
-    } else contextStatus = 'unavailable';
+        parsed = transcriptReader.read(path);
+        contextStatus = parsed.usage ? 'ready' : parsed.awaiting ? 'awaiting_usage' : 'unavailable';
+      } catch {
+        contextStatus = 'unavailable';
+      }
+    } else {
+      contextStatus = 'unavailable';
+    }
   }
-  const totalUsed = usage ? usage.inputTokens + usage.cachedTokens + usage.outputTokens : null;
   return {
-    contextStatus, conversationId: session.id, modelName, totalUsed,
-    breakdown: usage || { inputTokens: null, cachedTokens: null, outputTokens: null }
+    contextStatus,
+    conversationId: session.id,
+    modelName: parsed?.modelName ?? null,
+    modelGroup: parsed?.modelGroup ?? null,
+    totalUsed: parsed?.totalUsed ?? null,
+    delta: parsed?.delta ?? null,
+    turnCount: parsed?.turnCount ?? 0,
+    cacheHitRate: parsed?.cacheHitRate ?? null,
+    cacheDropped: parsed?.cacheDropped ?? false,
+    compacted: parsed?.compacted ?? false,
+    compactionCount: parsed?.compactionCount ?? 0,
+    breakdown: parsed?.usage || { inputTokens: null, cachedTokens: null, outputTokens: null }
   };
 }
 

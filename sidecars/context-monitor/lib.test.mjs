@@ -1,0 +1,199 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { appendFileSync, mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  createTranscriptReader,
+  matchQuotaGroup,
+  parseUsage
+} from './lib.mjs';
+
+test('matchQuotaGroup handles prefixed, bare, and friendly model names', () => {
+  assert.equal(matchQuotaGroup('Gemini 4 Neon (XHigh)'), 'gemini');
+  assert.equal(matchQuotaGroup('models/gemini-4-neon-xhigh'), 'gemini');
+  assert.equal(matchQuotaGroup('google/gemini-3.8-flash'), 'gemini');
+  assert.equal(matchQuotaGroup('Orchestrator'), 'gemini');
+  assert.equal(matchQuotaGroup('Gemini 4 Argon'), 'gemini');
+  assert.equal(matchQuotaGroup('Claude Opus 5.5 (Medium)'), 'claude');
+  assert.equal(matchQuotaGroup('anthropic/claude-sonnet-5-5'), 'claude');
+  assert.equal(matchQuotaGroup('openai/gpt-5.2'), 'claude');
+  assert.equal(matchQuotaGroup('GPT-5'), 'claude');
+  assert.equal(matchQuotaGroup('unknown-custom-model'), null);
+  assert.equal(matchQuotaGroup(null), null);
+});
+
+test('parseUsage computes delta, cacheHitRate, cacheDropped, and CHECKPOINT compaction state', () => {
+  const lines = [
+    JSON.stringify({
+      type: 'USER_INPUT',
+      content: '<USER_SETTINGS_CHANGE>The user changed setting `Model Selection` from None to Gemini 4 Neon (Medium).</USER_SETTINGS_CHANGE>'
+    }),
+    JSON.stringify({
+      type: 'PLANNER_RESPONSE',
+      model: 'gemini-4-neon-medium',
+      input_tokens: 10000,
+      cache_read_tokens: 0,
+      output_tokens: 500
+    }),
+    JSON.stringify({
+      type: 'PLANNER_RESPONSE',
+      model: 'gemini-4-neon-medium',
+      input_tokens: 2000,
+      cache_read_tokens: 10000,
+      output_tokens: 600
+    }),
+    JSON.stringify({
+      type: 'PLANNER_RESPONSE',
+      model: 'gemini-4-neon-medium',
+      input_tokens: 15000,
+      cache_read_tokens: 0,
+      output_tokens: 400
+    })
+  ];
+
+  // After turn 2: high cache hit, positive delta
+  const afterTurn2 = parseUsage(lines.slice(0, 3).join('\n'));
+  assert.equal(afterTurn2.modelName, 'Gemini 4 Neon (Medium)');
+  assert.equal(afterTurn2.modelGroup, 'gemini');
+  assert.equal(afterTurn2.totalUsed, 12600);
+  assert.equal(afterTurn2.delta, 2100);
+  assert.equal(afterTurn2.turnCount, 2);
+  assert.equal(afterTurn2.cacheHitRate, 83.3);
+  assert.equal(afterTurn2.cacheDropped, false);
+  assert.equal(afterTurn2.compacted, false);
+
+  // After turn 3: cache dropped from >0 to 0
+  const afterTurn3 = parseUsage(lines.join('\n'));
+  assert.equal(afterTurn3.totalUsed, 15400);
+  assert.equal(afterTurn3.delta, 2800);
+  assert.equal(afterTurn3.cacheHitRate, 0);
+  assert.equal(afterTurn3.cacheDropped, true);
+
+  // After CHECKPOINT: compacted flag is true while keeping pre-compaction usage
+  const afterCheckpoint = parseUsage([...lines, JSON.stringify({ type: 'CHECKPOINT', content: 'Summary' })].join('\n'));
+  assert.equal(afterCheckpoint.compacted, true);
+  assert.equal(afterCheckpoint.compactionCount, 1);
+  assert.equal(afterCheckpoint.totalUsed, 15400);
+  assert.equal(afterCheckpoint.cacheDropped, false);
+
+  // Next PLANNER_RESPONSE after CHECKPOINT clears compacted and records negative delta without false cacheDropped
+  const afterRecovery = parseUsage([
+    ...lines,
+    JSON.stringify({ type: 'CHECKPOINT', content: 'Summary' }),
+    JSON.stringify({
+      type: 'PLANNER_RESPONSE',
+      model: 'gemini-4-neon-medium',
+      input_tokens: 4000,
+      cache_read_tokens: 0,
+      output_tokens: 300
+    })
+  ].join('\n'));
+  assert.equal(afterRecovery.compacted, false);
+  assert.equal(afterRecovery.compactionCount, 1);
+  assert.equal(afterRecovery.totalUsed, 4300);
+  assert.equal(afterRecovery.delta, -11100);
+  assert.equal(afterRecovery.cacheDropped, false);
+});
+
+test('createTranscriptReader caches unchanged files, reads incrementally across UTF-8 boundaries, and handles truncation', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cm-reader-'));
+  try {
+    const file = join(dir, 'transcript.jsonl');
+    const reader = createTranscriptReader({ chunkBytes: 32 }); // tiny chunk size to exercise multi-chunk & UTF-8 split boundaries
+
+    const line1 = JSON.stringify({
+      type: 'USER_INPUT',
+      content: '你好世界 <USER_SETTINGS_CHANGE>The user changed setting `Model Selection` from None to Claude Opus 5.5 (Medium).</USER_SETTINGS_CHANGE>'
+    }) + '\n';
+    const line2 = JSON.stringify({
+      type: 'PLANNER_RESPONSE',
+      model: 'claude-opus-5-5-medium',
+      input_tokens: 5000,
+      cache_read_tokens: 15000,
+      output_tokens: 1000,
+      content: '中文内容测试 🚀'
+    }); // intentionally no trailing newline yet
+
+    writeFileSync(file, line1 + line2, 'utf-8');
+
+    const first = reader.read(file);
+    assert.equal(first.cacheHit, false);
+    assert.ok(first.bytesRead > 0);
+    assert.equal(first.modelName, 'Claude Opus 5.5 (Medium)');
+    assert.equal(first.modelGroup, 'claude');
+    assert.equal(first.totalUsed, 21000);
+    assert.equal(first.cacheHitRate, 75);
+    assert.equal(first.turnCount, 1);
+
+    // Second read with no file modification must hit cache and read 0 bytes
+    const second = reader.read(file);
+    assert.equal(second.cacheHit, true);
+    assert.equal(second.bytesRead, 0);
+    assert.equal(second.totalUsed, 21000);
+    assert.equal(second.turnCount, 1);
+
+    // Append newline + partial line (mid-write)
+    const line3 = JSON.stringify({
+      type: 'PLANNER_RESPONSE',
+      model: 'claude-opus-5-5-medium',
+      input_tokens: 1000,
+      cache_read_tokens: 21000,
+      output_tokens: 500
+    });
+    appendFileSync(file, '\n' + line3.slice(0, 25), 'utf-8');
+
+    const partial = reader.read(file);
+    assert.equal(partial.cacheHit, false);
+    assert.equal(partial.totalUsed, 21000);
+    assert.equal(partial.turnCount, 1); // must NOT double-count line2!
+
+    // Finish writing line3
+    appendFileSync(file, line3.slice(25) + '\n', 'utf-8');
+    const third = reader.read(file);
+    assert.equal(third.cacheHit, false);
+    assert.equal(third.bytesRead, Buffer.byteLength(line3.slice(25) + '\n'));
+    assert.equal(third.totalUsed, 22500);
+    assert.equal(third.delta, 1500);
+    assert.equal(third.turnCount, 2);
+    assert.equal(third.cacheHitRate, 95.5);
+
+    // Truncate / rewrite file with smaller content -> must reset cleanly
+    const freshLine = JSON.stringify({
+      type: 'PLANNER_RESPONSE',
+      model: 'models/gemini-4-neon-xhigh',
+      input_tokens: 800,
+      cache_read_tokens: 200,
+      output_tokens: 100
+    }) + '\n';
+    writeFileSync(file, freshLine, 'utf-8');
+
+    const truncated = reader.read(file);
+    assert.equal(truncated.cacheHit, false);
+    assert.equal(truncated.modelName, 'models/gemini-4-neon-xhigh');
+    assert.equal(truncated.modelGroup, 'gemini');
+    assert.equal(truncated.totalUsed, 1100);
+    assert.equal(truncated.delta, null);
+    assert.equal(truncated.turnCount, 1);
+
+    // Same-size in-place overwrite with newer mtime must re-parse from scratch
+    const sameSizeLine = JSON.stringify({
+      type: 'PLANNER_RESPONSE',
+      model: 'models/gemini-4-neon-xhigh',
+      input_tokens: 900,
+      cache_read_tokens: 100,
+      output_tokens: 100
+    }) + '\n';
+    assert.equal(Buffer.byteLength(sameSizeLine), Buffer.byteLength(freshLine));
+    writeFileSync(file, sameSizeLine, 'utf-8');
+    // Ensure mtime differs if filesystem timestamp resolution is coarse
+    const st = statSync(file);
+    utimesSync(file, st.atime, new Date(st.mtimeMs + 2000));
+    const overwritten = reader.read(file);
+    assert.equal(overwritten.cacheHit, false);
+    assert.equal(overwritten.usage.inputTokens, 900);
+    assert.equal(overwritten.usage.cachedTokens, 100);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
