@@ -209,6 +209,56 @@
       align-items: center;
       justify-content: space-between;
     }
+    .other-quotas-wrap {
+      margin-top: 10px;
+    }
+    .btn-other-quotas {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 5px 8px;
+      border-radius: 6px;
+      border: 1px solid #27272a;
+      background: #1b1b1e;
+      color: #a1a1aa;
+      font-size: 11px;
+      cursor: pointer;
+      transition: all 150ms ease;
+    }
+    .btn-other-quotas:hover {
+      border-color: #3f3f46;
+      color: #e4e4e7;
+    }
+    .other-quotas-list {
+      margin-top: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .other-group-block {
+      background-color: #1c1c1f;
+      border: 1px solid #27272a;
+      border-radius: 8px;
+      padding: 8px 10px;
+    }
+    .other-group-title {
+      font-size: 11px;
+      font-weight: 600;
+      color: #d4d4d8;
+      margin-bottom: 6px;
+    }
+    .other-bucket-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 3px 0;
+    }
+    .other-bucket-row + .other-bucket-row {
+      border-top: 1px solid rgba(39, 39, 42, 0.7);
+      margin-top: 3px;
+      padding-top: 6px;
+    }
 
     /* Refresh button */
     .btn-refresh {
@@ -398,6 +448,15 @@
           </div>
         </div>
       </div>
+
+      <!-- Other Quota Pools (Collapsible) -->
+      <div id="other-quotas-wrap" class="other-quotas-wrap" style="display:none;">
+        <button id="btn-other-quotas" onclick="toggleOtherQuotas()" class="btn-other-quotas" type="button">
+          <span id="other-quotas-label">Other quota pools</span>
+          <span id="other-quotas-caret" class="num">▸</span>
+        </button>
+        <div id="other-quotas-list" class="other-quotas-list" style="display:none;"></div>
+      </div>
     </div>
 
   </div>
@@ -407,6 +466,9 @@ let requestId = 0;
 let displayedKey = null;
 let currentGroup = null;
 let quotaCache = Object.create(null);
+let quotaGroupsList = [];
+let showAllQuotasEnabled = false;
+let lastQuotaFailed = false;
 let lastStatusData = null;
 let wakeTimer = null;
 let liveTimer = null;
@@ -441,9 +503,15 @@ function resolveClientConversationId() {
 }
 
 const keyOf = binding => binding.status === 'valid' ? `valid:${binding.id}` : `state:${binding.status}`;
-// Quota group: since the late-November host update, all Gemini models (incl. Argon and Orchestrator) share the Gemini Models quota.
-const groupOf = model => /^(Gemini|Orchestrator)\b/i.test(model || '') ? 'gemini' : /^(Claude|GPT(?:-|\b))/i.test(model || '') ? 'claude' : null;
-const groupTitle = group => ({ argon: 'Gemini 4 Argon', gemini: 'Gemini Models', claude: 'Claude and GPT models' })[group] || 'Quota unavailable';
+// Relaxed quota group matcher: handles prefixed IDs like "models/gemini-4-neon-xhigh" and "anthropic/claude-opus-5-5".
+function groupOf(model) {
+  if (typeof model !== 'string' || !model.trim()) return null;
+  if (/\bargon\b/i.test(model) && quotaCache.argon) return 'argon';
+  if (/(?:^|[^a-z0-9])(gemini|orchestrator|argon|carbon|neon|hydrogen)(?:[^a-z0-9]|$)/i.test(model)) return 'gemini';
+  if (/(?:^|[^a-z0-9])(claude|gpt|sonnet|opus|haiku)(?:[^a-z0-9]|$)/i.test(model)) return 'claude';
+  return null;
+}
+const groupTitle = group => quotaCache[group]?.title || ({ argon: 'Gemini 4 Argon', gemini: 'Gemini Models', claude: 'Claude and GPT models' })[group] || 'Quota unavailable';
 
 function messageFor(status) {
   return ({ unbound: 'Waiting for session binding...', invalid_id: 'Invalid session ID', awaiting_usage: 'Awaiting usage data', unavailable: 'Session data unavailable' })[status] || 'Session data unavailable';
@@ -493,11 +561,13 @@ function toggleAutoRefresh() {
 }
 function applyServerSettings(settings) {
   if (!settings || typeof settings !== 'object') return;
+  let linesChanged = false;
   const lines = settings.compressLines;
   if (lines && typeof lines === 'object') {
     for (const [g, val] of Object.entries(lines)) {
       const n = Math.round(Number(val));
       if (validLineK(n)) {
+        if (memLineK[g] !== n) linesChanged = true;
         memLineK[g] = n;
         try { localStorage.setItem(`compressLineK:group:${g}`, String(n)); } catch {}
       }
@@ -508,7 +578,14 @@ function applyServerSettings(settings) {
     updateLiveButtonUI();
     syncLivePolling();
   }
+  let quotaToggleChanged = false;
+  if (typeof settings.showAllQuotas === 'boolean' && showAllQuotasEnabled !== settings.showAllQuotas) {
+    showAllQuotasEnabled = settings.showAllQuotas;
+    quotaToggleChanged = true;
+  }
   serverSettingsLoaded = true;
+  if (linesChanged && lastStatusData) renderContext(lastStatusData);
+  if (quotaToggleChanged && quotaGroupsList.length > 0) renderQuota(currentGroup, lastQuotaFailed);
 }
 async function syncSettingsFromServer(force = false) {
   const now = Date.now();
@@ -660,23 +737,157 @@ function renderContext(data) {
   }
 }
 
+function quotaColorFor(pct) {
+  if (pct == null) return { text: 'text-zinc-500', ring: 'text-zinc-500' };
+  if (pct < 20) return { text: 'text-red-400', ring: 'text-red-500' };
+  if (pct <= 50) return { text: 'text-amber-400', ring: 'text-amber-500' };
+  return { text: 'text-emerald-400', ring: 'text-emerald-500' };
+}
+
+function createRingSvg(pct, ringClass) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('class', 'circle-svg');
+  svg.setAttribute('viewBox', '0 0 36 36');
+  const d = 'M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831';
+
+  const bg = document.createElementNS(ns, 'path');
+  bg.setAttribute('style', 'color: #27272a;');
+  bg.setAttribute('stroke-width', '4');
+  bg.setAttribute('stroke', 'currentColor');
+  bg.setAttribute('fill', 'none');
+  bg.setAttribute('d', d);
+
+  const fg = document.createElementNS(ns, 'path');
+  fg.setAttribute('class', ringClass);
+  fg.setAttribute('style', 'transition: all 500ms ease;');
+  fg.setAttribute('stroke-dasharray', `${pct ?? 0}, 100`);
+  fg.setAttribute('stroke-width', '4');
+  fg.setAttribute('stroke-linecap', 'round');
+  fg.setAttribute('stroke', 'currentColor');
+  fg.setAttribute('fill', 'none');
+  fg.setAttribute('d', d);
+
+  svg.appendChild(bg);
+  svg.appendChild(fg);
+  return svg;
+}
+
 function renderBucket(kind, bucket) {
   const card = $(kind === 'weekly' ? 'card-weekly' : 'card-fivehour');
   card.style.display = bucket ? 'flex' : 'none';
   if (!bucket) return;
   const suffix = kind === 'weekly' ? 'weekly' : 'fivehour';
+  const colors = quotaColorFor(bucket.pct);
   $(`lbl-${suffix}`).textContent = bucket.name || (kind === 'weekly' ? 'Weekly Limit Remaining' : 'Five Hour Limit Remaining');
   $(`${suffix}-refresh`).textContent = bucket.refresh || '';
-  $(`pct-${suffix}`).textContent = bucket.pct == null ? '--%' : `${bucket.pct}%`;
-  $(`circle-${suffix}`).setAttribute('stroke-dasharray', `${bucket.pct ?? 0}, 100`);
+  const pctEl = $(`pct-${suffix}`);
+  pctEl.textContent = bucket.pct == null ? '--%' : `${bucket.pct}%`;
+  pctEl.className = `num text-xs font-bold ${colors.text}`;
+  const circleEl = $(`circle-${suffix}`);
+  circleEl.setAttribute('class', colors.ring);
+  circleEl.setAttribute('stroke-dasharray', `${bucket.pct ?? 0}, 100`);
+}
+
+function buildOtherBucketRow(fallbackLabel, bucket) {
+  const row = document.createElement('div');
+  row.className = 'other-bucket-row';
+
+  const left = document.createElement('div');
+  const lbl = document.createElement('div');
+  lbl.className = 'text-11 font-medium text-zinc-300';
+  lbl.textContent = bucket.name || fallbackLabel;
+  left.appendChild(lbl);
+  if (bucket.refresh) {
+    const ref = document.createElement('div');
+    ref.className = 'text-10 text-zinc-500';
+    ref.textContent = bucket.refresh;
+    left.appendChild(ref);
+  }
+
+  const right = document.createElement('div');
+  right.className = 'flex items-center gap-2';
+  const colors = quotaColorFor(bucket.pct);
+  const pct = document.createElement('span');
+  pct.className = `num text-11 font-bold ${colors.text}`;
+  pct.textContent = bucket.pct == null ? '--%' : `${bucket.pct}%`;
+  right.appendChild(pct);
+  right.appendChild(createRingSvg(bucket.pct, colors.ring));
+
+  row.appendChild(left);
+  row.appendChild(right);
+  return row;
+}
+
+function renderOtherQuotas(otherGroups, forceExpanded = false) {
+  const wrap = $('other-quotas-wrap');
+  const btn = $('btn-other-quotas');
+  const list = $('other-quotas-list');
+  const label = $('other-quotas-label');
+  const caret = $('other-quotas-caret');
+
+  if (!otherGroups.length) {
+    wrap.style.display = 'none';
+    list.textContent = '';
+    return;
+  }
+
+  wrap.style.display = 'block';
+  const expanded = forceExpanded || showAllQuotasEnabled;
+  btn.style.display = forceExpanded ? 'none' : 'flex';
+  label.textContent = `Other quota pools (${otherGroups.length})`;
+  caret.textContent = expanded ? '▾' : '▸';
+  list.style.display = expanded ? 'flex' : 'none';
+  list.textContent = '';
+
+  if (!expanded) return;
+  for (const g of otherGroups) {
+    const block = document.createElement('div');
+    block.className = 'other-group-block';
+    const title = document.createElement('div');
+    title.className = 'other-group-title';
+    title.textContent = g.title;
+    block.appendChild(title);
+    if (g.weekly) block.appendChild(buildOtherBucketRow('Weekly Limit Remaining', g.weekly));
+    if (g.fiveHour) block.appendChild(buildOtherBucketRow('Five Hour Limit Remaining', g.fiveHour));
+    list.appendChild(block);
+  }
+}
+
+function toggleOtherQuotas() {
+  showAllQuotasEnabled = !showAllQuotasEnabled;
+  renderQuota(currentGroup, lastQuotaFailed);
+  post('/api/settings', { showAllQuotas: showAllQuotasEnabled })
+    .then(res => { if (res?.settings) applyServerSettings(res.settings); })
+    .catch(() => {});
 }
 
 function renderQuota(group, failed = false) {
-  $('quota-title').textContent = groupTitle(group);
-  const quota = group ? quotaCache[group] : null;
-  renderBucket('weekly', quota?.weekly);
-  renderBucket('fiveHour', quota?.fiveHour);
-  setBadge(failed ? 'Refresh failed' : group && !quota?.weekly && !quota?.fiveHour ? 'Quota unavailable' : '');
+  lastQuotaFailed = failed;
+  const primary = group ? quotaCache[group] : null;
+  const hasPrimary = Boolean(primary && (primary.weekly || primary.fiveHour));
+
+  if (hasPrimary) {
+    $('quota-title').textContent = primary.title || groupTitle(group);
+    renderBucket('weekly', primary.weekly);
+    renderBucket('fiveHour', primary.fiveHour);
+    const others = quotaGroupsList.filter(g => g.id !== group);
+    renderOtherQuotas(others, false);
+    setBadge(failed ? 'Refresh failed' : '');
+    return;
+  }
+
+  renderBucket('weekly', null);
+  renderBucket('fiveHour', null);
+  if (quotaGroupsList.length > 0) {
+    $('quota-title').textContent = 'All Quota Pools';
+    renderOtherQuotas(quotaGroupsList, true);
+    setBadge(failed ? 'Refresh failed' : '');
+  } else {
+    $('quota-title').textContent = groupTitle(group);
+    renderOtherQuotas([], false);
+    setBadge(failed ? 'Refresh failed' : group ? 'Quota unavailable' : '');
+  }
 }
 
 async function post(path, body) {
@@ -700,7 +911,6 @@ async function refreshContextData(options = {}) {
       if (keyOf(live) === key) return true;
       displayedKey = keyOf(live);
       currentGroup = null;
-      quotaCache = Object.create(null);
       lastStatusData = null;
       lastObservedSignature = null;
       clearContext(live.status === 'valid' ? 'unavailable' : live.status);
@@ -710,40 +920,42 @@ async function refreshContextData(options = {}) {
     if (displayedKey !== key) {
       displayedKey = key;
       currentGroup = null;
-      quotaCache = Object.create(null);
       lastObservedSignature = null;
-      lastQuotaFetchAt = 0;
       clearContext(binding.status === 'valid' ? 'unavailable' : binding.status);
       renderQuota(null);
     }
-    if (binding.status !== 'valid') return;
     await syncSettingsFromServer(forceSettings || !background);
     if (!isCurrent()) return;
-    let data;
-    try {
-      data = await post('/api/status', { conversationId: binding.id });
-      if (!isCurrent()) return;
-      if (data.conversationId !== binding.id) throw new Error('Session mismatch');
-      lastStatusData = data;
-      renderContext(data);
-    } catch {
-      if (isCurrent()) setBadge('Refresh failed');
-      return;
-    }
-    const sig = `${data.modelName || ''}|${data.totalUsed ?? ''}|${data.turnCount ?? ''}|${data.compacted ? 1 : 0}`;
-    const usageChanged = lastObservedSignature !== null && sig !== lastObservedSignature;
-    lastObservedSignature = sig;
 
-    const group = data.modelGroup || groupOf(data.modelName);
+    let data = null;
+    let usageChanged = false;
+    let group = null;
+    if (binding.status === 'valid') {
+      try {
+        data = await post('/api/status', { conversationId: binding.id });
+        if (!isCurrent()) return;
+        if (data.conversationId !== binding.id) throw new Error('Session mismatch');
+        lastStatusData = data;
+        renderContext(data);
+      } catch {
+        if (isCurrent()) setBadge('Refresh failed');
+        return;
+      }
+      const sig = `${data.modelName || ''}|${data.totalUsed ?? ''}|${data.turnCount ?? ''}|${data.compacted ? 1 : 0}`;
+      usageChanged = lastObservedSignature !== null && sig !== lastObservedSignature;
+      lastObservedSignature = sig;
+      group = groupOf(data.modelName) || data.modelGroup;
+    }
+
     const groupChanged = group !== currentGroup;
     if (groupChanged) {
       currentGroup = group;
       renderQuota(group);
     }
-    if (!group) return;
 
     const quotaStale = Date.now() - lastQuotaFetchAt >= QUOTA_TTL_MS;
-    const shouldFetchQuota = forceQuota || !background || groupChanged || usageChanged || quotaStale || !quotaCache[group];
+    const missingQuota = quotaGroupsList.length === 0 || (group && !quotaCache[group]);
+    const shouldFetchQuota = forceQuota || !background || groupChanged || usageChanged || quotaStale || missingQuota;
     if (!shouldFetchQuota) return;
 
     try {
@@ -751,9 +963,29 @@ async function refreshContextData(options = {}) {
       if (!isCurrent()) return;
       if (result.lastFetchSuccess === true) {
         const next = Object.create(null);
-        for (const name of ['gemini', 'argon', 'claude']) if (result[name]) next[name] = result[name];
+        const list = Array.isArray(result.groups) ? result.groups : [];
+        if (list.length > 0) {
+          for (const g of list) {
+            if (g && g.id) next[g.id] = g;
+          }
+          quotaGroupsList = list;
+        } else {
+          const fallbackList = [];
+          for (const name of ['gemini', 'argon', 'claude']) {
+            if (result[name]) {
+              next[name] = result[name];
+              fallbackList.push({ id: name, ...result[name] });
+            }
+          }
+          quotaGroupsList = fallbackList;
+        }
         quotaCache = next;
         lastQuotaFetchAt = Date.now();
+        // Re-evaluate group once quotas are known (e.g. if an Argon-specific group exists)
+        if (data?.modelName) {
+          group = groupOf(data.modelName) || data.modelGroup;
+          currentGroup = group;
+        }
       }
       renderQuota(group, result.lastFetchSuccess !== true);
     } catch {

@@ -1,16 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { appendFileSync, mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   createTranscriptReader,
   DEFAULT_SETTINGS,
   loadSettings,
   matchQuotaGroup,
+  parseQuotaGroups,
   parseUsage,
   saveSettings
 } from './lib.mjs';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
 
 test('matchQuotaGroup handles prefixed, bare, and friendly model names', () => {
   assert.equal(matchQuotaGroup('Gemini 4 Neon (XHigh)'), 'gemini');
@@ -247,4 +251,56 @@ test('settings persist atomically to disk, merge partial updates, and recover fr
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('parseQuotaGroups preserves known pools, includes future groups, and floors floating-point percentages cleanly', () => {
+  const parsed = parseQuotaGroups([
+    {
+      displayName: 'Gemini Models',
+      buckets: [
+        { bucketId: 'weekly', displayName: 'Weekly Limit', remainingFraction: 0.2999999999, description: 'Refreshes in 3d 4h.' },
+        { bucketId: '5h', displayName: 'Five Hour Limit', remainingFraction: 0.879, description: 'Refreshes in 2h 10m.' }
+      ]
+    },
+    {
+      displayName: 'Claude and GPT models',
+      buckets: [
+        { bucketId: 'weekly', displayName: 'Weekly Limit', remainingFraction: 0.145, description: 'Refreshes in 5d.' },
+        { bucketId: 'five_hour', displayName: '5h Limit', remainingFraction: 0.42, resetTime: '2026-11-28T00:00:00Z' }
+      ]
+    },
+    {
+      displayName: 'Experimental Compute',
+      buckets: [
+        { bucketId: 'daily', displayName: 'Daily Limit', remainingFraction: 0.65, description: 'Refreshes in 12h.' }
+      ]
+    }
+  ]);
+
+  assert.equal(parsed.gemini.weekly.pct, 30);
+  assert.equal(parsed.gemini.weekly.refresh, 'Refreshes in 3d 4h');
+  assert.equal(parsed.gemini.fiveHour.pct, 87);
+  assert.equal(parsed.claude.weekly.pct, 14);
+  assert.equal(parsed.claude.fiveHour.pct, 42);
+  assert.equal(parsed.claude.fiveHour.refresh, 'Reset scheduled');
+  assert.equal(parsed.groups.length, 3);
+  assert.deepEqual(parsed.groups.map(g => g.id), ['gemini', 'claude', 'group-experimental-compute']);
+  assert.equal(parsed.groups[2].weekly.pct, 65);
+  assert.equal(parseQuotaGroups(null), null);
+});
+
+test('index.html has valid JavaScript syntax and all static DOM ID references exist', () => {
+  const html = readFileSync(join(__dirname, 'index.html'), 'utf-8');
+  const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(scriptMatch, 'Expected inline <script> block in index.html');
+  assert.doesNotThrow(() => new Function(scriptMatch[1]));
+
+  const markup = html.slice(0, html.indexOf('<script>'));
+  const ids = new Set([...markup.matchAll(/id="([^"]+)"/g)].map(m => m[1]));
+  const refs = [...scriptMatch[1].matchAll(/\$\('([^']+)'\)/g)].map(m => m[1]);
+  assert.ok(refs.length > 0);
+  for (const ref of refs) {
+    assert.ok(ids.has(ref), `Missing DOM id="${ref}" in index.html`);
+  }
+});
+
 

@@ -354,6 +354,75 @@ export function sanitizeSettings(raw, base = DEFAULT_SETTINGS) {
   return { compressLines, autoRefresh, showAllQuotas };
 }
 
+export function parseBucket(b) {
+  if (!b || typeof b !== 'object') return null;
+  const frac = b.remainingFraction;
+  const isValid = typeof frac === 'number' && Number.isFinite(frac) && frac >= 0 && frac <= 1;
+  const pct = isValid ? Math.floor(Number((frac * 100).toFixed(6))) : null;
+  const match = typeof b.description === 'string' ? b.description.match(/in ([^.]+)/) : null;
+  const refreshText = match ? `Refreshes in ${match[1].trim()}` : (b.resetTime ? 'Reset scheduled' : '');
+  return {
+    pct,
+    name: b.displayName || 'Limit Remaining',
+    refresh: refreshText
+  };
+}
+
+function classifyQuotaGroupId(displayName, usedIds) {
+  const name = typeof displayName === 'string' ? displayName : '';
+  if (/Gemini Models/i.test(name) && !usedIds.has('gemini')) return 'gemini';
+  if (/Argon/i.test(name) && !usedIds.has('argon')) return 'argon';
+  if (/Claude|GPT/i.test(name) && !usedIds.has('claude')) return 'claude';
+  const base = toModelId(name) || 'quota';
+  let candidate = `group-${base}`;
+  let suffix = 2;
+  while (usedIds.has(candidate)) {
+    candidate = `group-${base}-${suffix++}`;
+  }
+  return candidate;
+}
+
+export function parseQuotaGroups(rawGroups) {
+  if (!Array.isArray(rawGroups)) return null;
+
+  const result = {};
+  const list = [];
+  const usedIds = new Set();
+
+  for (const g of rawGroups) {
+    if (!g || typeof g !== 'object') continue;
+    const buckets = Array.isArray(g.buckets) ? g.buckets : [];
+    const id = classifyQuotaGroupId(g.displayName, usedIds);
+    usedIds.add(id);
+
+    const weeklyBucket = buckets.find(b => /weekly/i.test(b?.bucketId || b?.displayName || ''));
+    const fiveHourBucket = id === 'argon'
+      ? null
+      : buckets.find(b => /5h|five/i.test(b?.bucketId || b?.displayName || ''));
+
+    let weekly = parseBucket(weeklyBucket);
+    let fiveHour = parseBucket(fiveHourBucket);
+    if (!weekly && !fiveHour && buckets.length > 0) {
+      weekly = parseBucket(buckets[0]);
+      if (buckets.length > 1) fiveHour = parseBucket(buckets[1]);
+    }
+    if (!weekly && !fiveHour) continue;
+
+    const title = id === 'gemini'
+      ? 'Gemini Models'
+      : (g.displayName || (id === 'argon' ? 'Gemini 4 Argon' : id === 'claude' ? 'Claude and GPT models' : 'Model Quota'));
+
+    const normalized = { id, title, weekly, fiveHour };
+    list.push(normalized);
+    if (id === 'gemini' || id === 'argon' || id === 'claude') {
+      result[id] = { title, weekly, fiveHour };
+    }
+  }
+
+  result.groups = list;
+  return result;
+}
+
 export function loadSettings(settingsPath = getSettingsPath()) {
   try {
     if (!existsSync(settingsPath)) {

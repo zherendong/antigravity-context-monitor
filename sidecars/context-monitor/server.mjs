@@ -7,6 +7,7 @@ import {
   createTranscriptReader,
   getTranscriptPath,
   loadSettings,
+  parseQuotaGroups,
   resolveSessionId,
   saveSettings
 } from './lib.mjs';
@@ -18,20 +19,6 @@ const transcriptReader = createTranscriptReader();
 app.page('/', () => {
   return readFileSync(join(__dirname, 'index.html'), 'utf-8');
 });
-
-function parseBucket(b) {
-  if (!b) return null;
-  const frac = b.remainingFraction;
-  const isValid = typeof frac === 'number' && Number.isFinite(frac) && frac >= 0 && frac <= 1;
-  const pct = isValid ? Math.floor(Number((frac * 100).toFixed(6))) : null;
-  const match = typeof b.description === 'string' ? b.description.match(/in ([^.]+)/) : null;
-  const refreshText = match ? `Refreshes in ${match[1].trim()}` : (b.resetTime ? 'Reset scheduled' : '');
-  return {
-    pct,
-    name: b.displayName || 'Limit Remaining',
-    refresh: refreshText
-  };
-}
 
 function parseLoopbackAddress(raw) {
   if (typeof raw !== 'string') return null;
@@ -88,47 +75,8 @@ function fetchAllQuotas() {
       res.on('end', () => {
         try {
           const parsed = JSON.parse(data);
-          const groups = parsed?.response?.groups;
-          if (!Array.isArray(groups)) {
-            return finish(null);
-          }
-          
-          const result = {};
-
-          // 1. Gemini Models - Strictly match name, NO groups[0] fallback!
-          const geminiGroup = groups.find(g => /Gemini Models/i.test(g.displayName));
-          if (geminiGroup) {
-            result.gemini = {
-              title: 'Gemini Models',
-              weekly: parseBucket(geminiGroup.buckets?.find(b => /weekly/i.test(b.bucketId || b.displayName))),
-              fiveHour: parseBucket(geminiGroup.buckets?.find(b => /5h|five/i.test(b.bucketId || b.displayName)))
-            };
-          }
-
-          // 2. Gemini 4 Argon
-          const argonGroup = groups.find(g => /Argon/i.test(g.displayName));
-          if (argonGroup) {
-            result.argon = {
-              title: argonGroup.displayName || 'Gemini 4 Argon',
-              weekly: parseBucket(argonGroup.buckets?.find(b => /weekly/i.test(b.bucketId || b.displayName))),
-              fiveHour: null
-            };
-          }
-
-          // 3. Claude and GPT models
-          const claudeGroup = groups.find(g => /Claude|GPT/i.test(g.displayName));
-          if (claudeGroup) {
-            const cWeekly = parseBucket(claudeGroup.buckets?.find(b => /weekly/i.test(b.bucketId || b.displayName)));
-            const c5h = parseBucket(claudeGroup.buckets?.find(b => /5h|five/i.test(b.bucketId || b.displayName)));
-            result.claude = {
-              title: claudeGroup.displayName || 'Claude and GPT models',
-              weekly: cWeekly,
-              fiveHour: c5h
-            };
-          }
-
-          finish(result);
-        } catch (e) {
+          finish(parseQuotaGroups(parsed?.response?.groups));
+        } catch {
           finish(null);
         }
       });
