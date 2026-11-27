@@ -5,8 +5,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   createTranscriptReader,
+  DEFAULT_SETTINGS,
+  loadSettings,
   matchQuotaGroup,
-  parseUsage
+  parseUsage,
+  saveSettings
 } from './lib.mjs';
 
 test('matchQuotaGroup handles prefixed, bare, and friendly model names', () => {
@@ -197,3 +200,51 @@ test('createTranscriptReader caches unchanged files, reads incrementally across 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('settings persist atomically to disk, merge partial updates, and recover from corrupt JSON', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cm-settings-'));
+  try {
+    const settingsFile = join(dir, 'nested', 'context-monitor-settings.json');
+
+    // Missing file returns defaults
+    const initial = loadSettings(settingsFile);
+    assert.deepEqual(initial, {
+      compressLines: { ...DEFAULT_SETTINGS.compressLines },
+      autoRefresh: true,
+      showAllQuotas: false
+    });
+
+    // Save partial compress line update
+    const saved1 = saveSettings({ compressLines: { gemini: 250 } }, settingsFile);
+    assert.equal(saved1.persisted, true);
+    assert.equal(saved1.settings.compressLines.gemini, 250);
+    assert.equal(saved1.settings.compressLines.claude, 100);
+    assert.equal(saved1.settings.autoRefresh, true);
+
+    // Save boolean flags while preserving existing compress lines and rejecting invalid values
+    const saved2 = saveSettings({
+      compressLines: { claude: 80, invalid_high: 99999, '../bad': 120 },
+      autoRefresh: false,
+      showAllQuotas: true
+    }, settingsFile);
+    assert.equal(saved2.persisted, true);
+    assert.equal(saved2.settings.compressLines.gemini, 250);
+    assert.equal(saved2.settings.compressLines.claude, 80);
+    assert.equal(saved2.settings.compressLines.invalid_high, undefined);
+    assert.equal(saved2.settings.compressLines['../bad'], undefined);
+    assert.equal(saved2.settings.autoRefresh, false);
+    assert.equal(saved2.settings.showAllQuotas, true);
+
+    // Reload from disk matches persisted values
+    const reloaded = loadSettings(settingsFile);
+    assert.deepEqual(reloaded, saved2.settings);
+
+    // Corrupt file falls back gracefully to defaults
+    writeFileSync(settingsFile, '{broken json', 'utf-8');
+    const recovered = loadSettings(settingsFile);
+    assert.deepEqual(recovered.compressLines, { ...DEFAULT_SETTINGS.compressLines });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+

@@ -1,9 +1,28 @@
-import { closeSync, existsSync, openSync, readSync, realpathSync, statSync } from 'node:fs';
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readSync,
+  realpathSync,
+  renameSync,
+  statSync,
+  unlinkSync,
+  writeFileSync
+} from 'node:fs';
 import { homedir } from 'node:os';
-import { resolve, sep } from 'node:path';
+import { dirname, resolve, sep } from 'node:path';
 
 export const READ_CHUNK_BYTES = 256 * 1024;
 export const DEFAULT_MAX_CACHE_ENTRIES = 32;
+export const MIN_COMPRESS_LINE_K = 1;
+export const MAX_COMPRESS_LINE_K = 5000;
+export const DEFAULT_SETTINGS = Object.freeze({
+  compressLines: Object.freeze({ claude: 100, gemini: 300, default: 100 }),
+  autoRefresh: true,
+  showAllQuotas: false
+});
 
 export function isValidConversationId(id) {
   return typeof id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(id);
@@ -290,3 +309,75 @@ export function createTranscriptReader({ maxEntries = DEFAULT_MAX_CACHE_ENTRIES,
 
   return { read, clear, get size() { return cache.size; } };
 }
+
+export function getSettingsPath(env = process.env) {
+  const override = typeof env?.CONTEXT_MONITOR_SETTINGS_PATH === 'string'
+    ? env.CONTEXT_MONITOR_SETTINGS_PATH.trim()
+    : '';
+  if (override) {
+    return resolve(override);
+  }
+  return resolve(homedir(), '.gemini', 'config', 'context-monitor-settings.json');
+}
+
+export function isValidLineK(value) {
+  return typeof value === 'number' && Number.isFinite(value) && value >= MIN_COMPRESS_LINE_K && value <= MAX_COMPRESS_LINE_K;
+}
+
+export function sanitizeSettings(raw, base = DEFAULT_SETTINGS) {
+  const baseLines = base?.compressLines && typeof base.compressLines === 'object'
+    ? { ...DEFAULT_SETTINGS.compressLines, ...base.compressLines }
+    : { ...DEFAULT_SETTINGS.compressLines };
+  const compressLines = { ...baseLines };
+
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    const rawLines = raw.compressLines;
+    if (rawLines && typeof rawLines === 'object' && !Array.isArray(rawLines)) {
+      for (const [key, val] of Object.entries(rawLines)) {
+        if (!/^[a-z0-9_-]{1,32}$/i.test(key)) continue;
+        const normalizedKey = key.toLowerCase();
+        const rounded = Math.round(Number(val));
+        if (isValidLineK(rounded)) {
+          compressLines[normalizedKey] = rounded;
+        }
+      }
+    }
+  }
+
+  const autoRefresh = typeof raw?.autoRefresh === 'boolean'
+    ? raw.autoRefresh
+    : (typeof base?.autoRefresh === 'boolean' ? base.autoRefresh : DEFAULT_SETTINGS.autoRefresh);
+  const showAllQuotas = typeof raw?.showAllQuotas === 'boolean'
+    ? raw.showAllQuotas
+    : (typeof base?.showAllQuotas === 'boolean' ? base.showAllQuotas : DEFAULT_SETTINGS.showAllQuotas);
+
+  return { compressLines, autoRefresh, showAllQuotas };
+}
+
+export function loadSettings(settingsPath = getSettingsPath()) {
+  try {
+    if (!existsSync(settingsPath)) {
+      return sanitizeSettings(null, DEFAULT_SETTINGS);
+    }
+    const parsed = JSON.parse(readFileSync(settingsPath, 'utf-8'));
+    return sanitizeSettings(parsed, DEFAULT_SETTINGS);
+  } catch {
+    return sanitizeSettings(null, DEFAULT_SETTINGS);
+  }
+}
+
+export function saveSettings(patch, settingsPath = getSettingsPath()) {
+  const current = loadSettings(settingsPath);
+  const merged = sanitizeSettings(patch, current);
+  const tmpPath = `${settingsPath}.${process.pid}.${Date.now()}.tmp`;
+  try {
+    mkdirSync(dirname(settingsPath), { recursive: true });
+    writeFileSync(tmpPath, JSON.stringify(merged, null, 2) + '\n', 'utf-8');
+    renameSync(tmpPath, settingsPath);
+    return { settings: merged, persisted: true };
+  } catch {
+    try { unlinkSync(tmpPath); } catch {}
+    return { settings: merged, persisted: false };
+  }
+}
+

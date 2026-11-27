@@ -6,7 +6,9 @@ import http from 'node:http';
 import {
   createTranscriptReader,
   getTranscriptPath,
-  resolveSessionId
+  loadSettings,
+  resolveSessionId,
+  saveSettings
 } from './lib.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -182,8 +184,25 @@ function handleStatus(params) {
   };
 }
 
+function handleGetSettings() {
+  return { settings: loadSettings(), persisted: true };
+}
+
+function handlePostSettings(params) {
+  if (!params || typeof params !== 'object' || Array.isArray(params)) {
+    return { settings: loadSettings(), persisted: true };
+  }
+  const hasPatch = 'compressLines' in params || 'autoRefresh' in params || 'showAllQuotas' in params;
+  if (!hasPatch) {
+    return { settings: loadSettings(), persisted: true };
+  }
+  return saveSettings(params);
+}
+
 app.api('/api/status', handleStatus, 'POST');
 app.api('/api/status', handleStatus, 'GET');
 app.api('/api/quotas', getQuotaSummary, 'POST');
+app.api('/api/settings', handleGetSettings, 'GET');
+app.api('/api/settings', handlePostSettings, 'POST');
 
 await app.run();

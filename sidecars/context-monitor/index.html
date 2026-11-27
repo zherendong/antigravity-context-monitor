@@ -326,16 +326,38 @@ function messageFor(status) {
   return ({ unbound: 'Waiting for session binding...', invalid_id: 'Invalid session ID', awaiting_usage: 'Awaiting usage data', unavailable: 'Session data unavailable' })[status] || 'Session data unavailable';
 }
 
-// Temporary compress line (in k tokens), user-editable and saved per model group.
-// This is the user's own threshold, not an official limit.
-const GROUP_DEFAULT_LINE_K = { claude: 100, gemini: 300 };
+// Temporary compress line (in k tokens), user-editable and persisted to local JSON settings file
+// (with localStorage & in-memory fallback). Not an official limit.
+const GROUP_DEFAULT_LINE_K = { claude: 100, gemini: 300, default: 100 };
 const memLineK = Object.create(null);
-// Compress line is shared per quota group: changing it in one Gemini window changes it for all Gemini models.
+let serverSettingsLoaded = false;
+// Compress line is shared per quota group: changing it in one Gemini window syncs across all windows.
 const lineGroupOf = model => groupOf(model) || 'default';
 const lineStoreKey = model => `compressLineK:group:${lineGroupOf(model)}`;
 const validLineK = v => Number.isFinite(v) && v >= 1 && v <= 5000;
+function applyServerSettings(settings) {
+  if (!settings || typeof settings !== 'object') return;
+  const lines = settings.compressLines;
+  if (lines && typeof lines === 'object') {
+    for (const [g, val] of Object.entries(lines)) {
+      const n = Math.round(Number(val));
+      if (validLineK(n)) {
+        memLineK[g] = n;
+        try { localStorage.setItem(`compressLineK:group:${g}`, String(n)); } catch {}
+      }
+    }
+  }
+  serverSettingsLoaded = true;
+}
+async function syncSettingsFromServer() {
+  try {
+    const res = await post('/api/settings', {});
+    if (res?.settings) applyServerSettings(res.settings);
+  } catch {}
+}
 function getLineK(model) {
   const g = lineGroupOf(model);
+  if (serverSettingsLoaded && validLineK(memLineK[g])) return memLineK[g];
   try { const v = Number(localStorage.getItem(lineStoreKey(model))); if (validLineK(v)) return v; } catch {}
   return validLineK(memLineK[g]) ? memLineK[g] : (GROUP_DEFAULT_LINE_K[g] || 100);
 }
@@ -343,6 +365,9 @@ function saveLineK(v, model) {
   const g = lineGroupOf(model);
   memLineK[g] = v;
   try { localStorage.setItem(lineStoreKey(model), String(v)); } catch {}
+  post('/api/settings', { compressLines: { [g]: v } })
+    .then(res => { if (res?.settings) applyServerSettings(res.settings); })
+    .catch(() => {});
 }
 
 function setBadge(message) {
@@ -441,6 +466,8 @@ async function refreshContextData() {
     renderQuota(null);
   }
   if (binding.status !== 'valid') return;
+  await syncSettingsFromServer();
+  if (!isCurrent()) return;
   let data;
   try {
     data = await post('/api/status', { conversationId: binding.id });
