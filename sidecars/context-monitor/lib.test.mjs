@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { appendFileSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   createTranscriptReader,
   DEFAULT_SETTINGS,
+  getBrainDir,
   loadSettings,
   matchQuotaGroup,
   parseQuotaGroups,
@@ -300,6 +301,33 @@ test('index.html has valid JavaScript syntax and all static DOM ID references ex
   assert.ok(refs.length > 0);
   for (const ref of refs) {
     assert.ok(ids.has(ref), `Missing DOM id="${ref}" in index.html`);
+  }
+});
+
+test('getBrainDir resolves <appData>/brain from sidecar ANTIGRAVITY_EXECUTABLE_DATA_DIR', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cm-brain-'));
+  try {
+    const sidecarData = join(dir, 'sidecar_data', 'context-monitor', 'context-monitor', 'data');
+    assert.equal(
+      getBrainDir({ ANTIGRAVITY_EXECUTABLE_DATA_DIR: sidecarData }),
+      resolve(dir, 'brain')
+    );
+
+    const directAppData = join(dir, 'direct-app');
+    mkdirSync(join(directAppData, 'brain'), { recursive: true });
+    assert.equal(
+      getBrainDir({ ANTIGRAVITY_EXECUTABLE_DATA_DIR: directAppData }),
+      resolve(directAppData, 'brain')
+    );
+
+    // Non-matching arbitrary dir without brain/ falls back to ~/.gemini/antigravity/brain
+    assert.equal(
+      getBrainDir({ ANTIGRAVITY_EXECUTABLE_DATA_DIR: join(dir, 'unrelated') }),
+      resolve(homedir(), '.gemini', 'antigravity', 'brain')
+    );
+    assert.equal(getBrainDir({}), resolve(homedir(), '.gemini', 'antigravity', 'brain'));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 

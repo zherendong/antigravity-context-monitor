@@ -12,7 +12,7 @@ import {
   writeFileSync
 } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, resolve, sep } from 'node:path';
+import { basename, dirname, resolve, sep } from 'node:path';
 
 export const READ_CHUNK_BYTES = 256 * 1024;
 export const DEFAULT_MAX_CACHE_ENTRIES = 32;
@@ -42,7 +42,18 @@ export function getBrainDir(env = process.env) {
     ? env.ANTIGRAVITY_EXECUTABLE_DATA_DIR.trim()
     : '';
   if (customDataDir) {
-    return resolve(customDataDir, 'brain');
+    // Under Antigravity's sidecar runtime, ANTIGRAVITY_EXECUTABLE_DATA_DIR points to:
+    //   <appData>/sidecar_data/<plugin>/<sidecar>/data
+    // Walk up to `sidecar_data` to locate <appData>/brain.
+    for (let d = resolve(customDataDir); d !== dirname(d); d = dirname(d)) {
+      if (basename(d) === 'sidecar_data') {
+        return resolve(dirname(d), 'brain');
+      }
+    }
+    const directBrain = resolve(customDataDir, 'brain');
+    if (existsSync(directBrain)) {
+      return directBrain;
+    }
   }
   return resolve(homedir(), '.gemini', 'antigravity', 'brain');
 }
