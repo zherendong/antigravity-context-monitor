@@ -9,7 +9,7 @@
       padding: 0;
     }
     body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", Helvetica, Arial, sans-serif;
       background-color: #121214;
       color: #e5e5e5;
       padding: 12px;
@@ -32,13 +32,13 @@
     .items-center { align-items: center; }
     .items-baseline { align-items: baseline; }
     .justify-between { justify-content: space-between; }
-    .gap-1 { gap: 6px; }
+    .gap-1 { gap: 5px; }
     .gap-2 { gap: 8px; }
     .space-x > * + * { margin-left: 12px; }
     .space-y-sm > * + * { margin-top: 6px; }
     .space-y-md > * + * { margin-top: 8px; }
     .w-full { width: 100%; }
-    .w-fixed-pct { display: inline-block; width: 40px; text-align: right; }
+    .w-fixed-pct { display: inline-block; width: 42px; text-align: right; }
     .text-right { text-align: right; }
 
     /* Typography */
@@ -92,7 +92,52 @@
     .bg-red { background-color: #ef4444; }
     .bg-amber { background-color: #f59e0b; }
 
-    /* Live toggle & status pills */
+    /* Sparkline */
+    .sparkline-wrap {
+      display: none;
+      margin-bottom: 10px;
+      padding: 6px 8px 5px 6px;
+      border-radius: 6px;
+      background: #141417;
+      border: 1px solid #242429;
+    }
+    .sparkline-body {
+      display: flex;
+      align-items: stretch;
+      gap: 6px;
+    }
+    .sparkline-yaxis {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      align-items: flex-end;
+      min-width: 34px;
+      height: 54px;
+      font-size: 9px;
+      line-height: 1;
+      color: #71717a;
+      flex-shrink: 0;
+    }
+    .sparkline-chart-col {
+      flex: 1;
+      min-width: 0;
+    }
+    .sparkline-svg {
+      display: block;
+      width: 100%;
+      height: 54px;
+      overflow: visible;
+    }
+    .sparkline-xaxis {
+      display: flex;
+      justify-content: space-between;
+      margin-top: 3px;
+      font-size: 9px;
+      line-height: 1;
+      color: #52525b;
+    }
+
+    /* Header buttons & pills */
     .btn-live {
       display: inline-flex;
       align-items: center;
@@ -127,12 +172,48 @@
       background: #34d399;
       box-shadow: 0 0 5px rgba(52, 211, 153, 0.7);
     }
+    .btn-pill {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1px 5px;
+      border-radius: 4px;
+      border: 1px solid #27272a;
+      background: #202023;
+      color: #71717a;
+      font-size: 10px;
+      line-height: 14px;
+      cursor: pointer;
+      transition: all 150ms ease;
+    }
+    .btn-pill:hover {
+      border-color: #3f3f46;
+      color: #d4d4d8;
+    }
+    .help-tip {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 14px;
+      height: 14px;
+      border-radius: 9999px;
+      border: 1px solid #3f3f46;
+      color: #71717a;
+      font-size: 9px;
+      line-height: 1;
+      cursor: help;
+      transition: all 150ms ease;
+    }
+    .help-tip:hover {
+      border-color: #71717a;
+      color: #e4e4e7;
+    }
     .metrics-row {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       gap: 6px;
-      margin-top: 4px;
+      margin-top: 5px;
     }
     .metric-pill {
       display: inline-flex;
@@ -293,7 +374,7 @@
       height: 16px;
     }
     #line-input {
-      width: 48px;
+      width: 44px;
       background: #202023;
       color: #e4e4e7;
       border: 1px solid #3f3f46;
@@ -313,33 +394,35 @@
 </head>
 <body>
   <div class="main-card">
-    
+
     <!-- Top Header: Context of Current Window -->
-    <div class="flex items-center justify-between text-xs text-zinc-400 font-medium" style="margin-bottom: 8px;">
+    <div class="flex items-center justify-between text-xs text-zinc-400 font-medium" style="margin-bottom: 8px; gap: 6px; flex-wrap: wrap;">
       <div class="flex items-center gap-1 text-zinc-300">
-        <span class="font-medium">Context</span>
-        <button id="btn-refresh" onclick="triggerRefresh()" title="Refresh now" class="btn-refresh">
+        <span id="hdr-context" class="font-medium">上下文</span>
+        <span id="help-estimate" class="help-tip" title="">?</span>
+        <button id="btn-refresh" onclick="triggerRefresh()" title="立即刷新" class="btn-refresh" type="button">
           <svg id="refresh-icon" class="refresh-icon" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 12a7 7 0 1 1-2-5m0-4v4h-4" />
           </svg>
         </button>
-        <button id="btn-live" onclick="toggleAutoRefresh()" title="Toggle live auto-refresh while panel is visible" class="btn-live active">
+        <button id="btn-live" onclick="toggleAutoRefresh()" title="切换面板可见时的实时自动刷新" class="btn-live active" type="button">
           <span class="live-dot"></span>
-          <span id="live-label">Live</span>
+          <span id="live-label">实时</span>
         </button>
+        <button id="btn-locale" onclick="toggleLocale()" title="Switch language / 切换中英文" class="btn-pill num" type="button">EN</button>
       </div>
       <span id="header-capacity" class="num text-11 text-zinc-500">--</span>
-      <span id="line-wrap" class="num text-11 text-zinc-500" style="display:none; align-items:center; gap:4px;" title="Your own compress line (in k tokens). Not an official limit. Saved locally per model group.">
+      <span id="line-wrap" class="num text-11 text-zinc-500" style="display:none; align-items:center; gap:4px;" title="">
         <span id="line-pct" class="text-zinc-300">--%</span>
-        <span>of line</span>
-        <input id="line-input" type="number" min="1" max="5000" step="1" value="100" aria-label="Compress line in k tokens">
+        <span id="lbl-line-prefix">提醒线</span>
+        <input id="line-input" type="number" min="1" max="5000" step="1" value="100" aria-label="提醒线 (k tokens)">
         <span>k</span>
       </span>
     </div>
 
     <!-- Compacted Banner (shown after CHECKPOINT until next PLANNER_RESPONSE) -->
     <div id="compacted-banner" class="compacted-banner">
-      <span>Compacted · showing pre-compaction context until next reply</span>
+      <span id="compacted-text">已压缩 · 等待下一条回复更新上下文</span>
     </div>
 
     <!-- Usage summary for Current Window: model name on its own line above the number -->
@@ -349,23 +432,42 @@
       <div id="metrics-row" class="metrics-row num" style="display:none;">
         <span id="pill-delta" class="metric-pill" style="display:none;"></span>
         <span id="pill-cache" class="metric-pill" style="display:none;"></span>
+        <span id="pill-turns" class="metric-pill" style="display:none;"></span>
+        <span id="pill-session" class="metric-pill" style="display:none;"></span>
       </div>
     </div>
 
     <!-- Multi-color Segmented Progress Bar -->
     <div id="progress-bar-wrap" class="progress-bar-wrap">
-      <div id="bar-cached" style="width: 0%;" class="bar-seg bg-purple" title="Cache Read"></div>
-      <div id="bar-input" style="width: 0%;" class="bar-seg bg-blue" title="Input"></div>
-      <div id="bar-output" style="width: 0%;" class="bar-seg bg-orange" title="Last Output"></div>
+      <div id="bar-cached" style="width: 0%;" class="bar-seg bg-purple" title="缓存读取"></div>
+      <div id="bar-input" style="width: 0%;" class="bar-seg bg-blue" title="新增输入"></div>
+      <div id="bar-output" style="width: 0%;" class="bar-seg bg-orange" title="上次输出"></div>
     </div>
 
-    <div class="text-10 text-zinc-500" style="margin-bottom: 8px;">Estimate = Input + Cache Read + Last Output from the latest call. Percent is relative to your own compress line.</div>
+    <!-- Context Growth Sparkline (shown once 2+ turns are recorded) -->
+    <div id="sparkline-wrap" class="sparkline-wrap num">
+      <div class="sparkline-body">
+        <div class="sparkline-yaxis">
+          <span id="spark-y-top">--</span>
+          <span id="spark-y-mid">--</span>
+          <span id="spark-y-bot">0</span>
+        </div>
+        <div class="sparkline-chart-col">
+          <svg id="sparkline-svg" class="sparkline-svg" viewBox="0 0 300 54"></svg>
+          <div class="sparkline-xaxis">
+            <span id="spark-x-start">--</span>
+            <span id="spark-x-end">--</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- Breakdown List -->
     <div class="space-y-sm text-xs">
       <div class="flex items-center justify-between" style="padding: 2px 0;">
         <div class="flex items-center gap-2">
           <span class="color-dot bg-purple"></span>
-          <span class="text-zinc-300">Cache Read</span>
+          <span id="lbl-cached" class="text-zinc-300">缓存读取</span>
         </div>
         <div class="num text-right space-x">
           <span id="val-cached" class="text-zinc-400">--</span>
@@ -376,7 +478,7 @@
       <div class="flex items-center justify-between" style="padding: 2px 0;">
         <div class="flex items-center gap-2">
           <span class="color-dot bg-blue"></span>
-          <span class="text-zinc-300">Input</span>
+          <span id="lbl-input" class="text-zinc-300">新增输入</span>
         </div>
         <div class="num text-right space-x">
           <span id="val-input" class="text-zinc-400">--</span>
@@ -387,7 +489,7 @@
       <div class="flex items-center justify-between" style="padding: 2px 0;">
         <div class="flex items-center gap-2">
           <span class="color-dot bg-orange"></span>
-          <span class="text-zinc-300">Last Output</span>
+          <span id="lbl-output" class="text-zinc-300">上次输出</span>
         </div>
         <div class="num text-right space-x">
           <span id="val-output" class="text-zinc-400">--</span>
@@ -398,7 +500,7 @@
       <div class="flex items-center justify-between row-free-space" style="padding: 6px 0 2px 0;">
         <div class="flex items-center gap-2">
           <span id="dot-free" class="color-dot-free"></span>
-          <span id="lbl-free" class="text-zinc-500">Until compress line</span>
+          <span id="lbl-free" class="text-zinc-500">距提醒线</span>
         </div>
         <div class="num text-right space-x">
           <span id="val-free" class="text-zinc-500">--</span>
@@ -413,7 +515,7 @@
     <!-- Bottom Quota Section (Automatically follows Current Window's Model) -->
     <div>
       <div class="flex items-center justify-between text-xs text-zinc-400 font-medium" style="margin-bottom: 10px;">
-        <span id="quota-title" class="font-semibold text-xs text-zinc-200">Quota unavailable</span>
+        <span id="quota-title" class="font-semibold text-xs text-zinc-200">配额不可用</span>
         <span id="quota-status-badge" class="text-10 text-zinc-500 font-normal" style="white-space: nowrap;"></span>
       </div>
 
@@ -421,7 +523,7 @@
         <!-- Weekly Limit Card -->
         <div id="card-weekly" class="quota-card">
           <div>
-            <div id="lbl-weekly" class="text-xs font-medium text-zinc-200">Weekly Limit Remaining</div>
+            <div id="lbl-weekly" class="text-xs font-medium text-zinc-200">周配额剩余</div>
             <div id="weekly-refresh" class="text-10 text-zinc-500" style="margin-top: 2px;"></div>
           </div>
           <div class="flex items-center gap-2">
@@ -436,7 +538,7 @@
         <!-- Five Hour Limit Card -->
         <div id="card-fivehour" class="quota-card">
           <div>
-            <div id="lbl-fivehour" class="text-xs font-medium text-zinc-200">Five Hour Limit Remaining</div>
+            <div id="lbl-fivehour" class="text-xs font-medium text-zinc-200">5 小时配额剩余</div>
             <div id="fivehour-refresh" class="text-10 text-zinc-500" style="margin-top: 2px;"></div>
           </div>
           <div class="flex items-center gap-2">
@@ -452,7 +554,7 @@
       <!-- Other Quota Pools (Collapsible) -->
       <div id="other-quotas-wrap" class="other-quotas-wrap" style="display:none;">
         <button id="btn-other-quotas" onclick="toggleOtherQuotas()" class="btn-other-quotas" type="button">
-          <span id="other-quotas-label">Other quota pools</span>
+          <span id="other-quotas-label">其他配额池</span>
           <span id="other-quotas-caret" class="num">▸</span>
         </button>
         <div id="other-quotas-list" class="other-quotas-list" style="display:none;"></div>
@@ -474,6 +576,7 @@ let wakeTimer = null;
 let liveTimer = null;
 let refreshInFlight = false;
 let autoRefreshEnabled = true;
+let currentLocale = 'zh';
 let lastQuotaFetchAt = 0;
 let lastSettingsSyncAt = 0;
 let lastObservedSignature = null;
@@ -482,6 +585,110 @@ const LIVE_POLL_MS = 2500;
 const QUOTA_TTL_MS = 60000;
 const SETTINGS_SYNC_TTL_MS = 15000;
 
+const I18N = {
+  zh: {
+    context: '上下文',
+    estimateHelp: '估算值 = 最近一次调用的 新增输入 + 缓存读取 + 上次输出。\n百分比相对于你自定义的压缩提醒线（非官方模型上下文上限）。',
+    refreshTitle: '立即刷新',
+    liveTitle: '切换面板可见时的实时自动刷新',
+    live: '实时',
+    paused: '暂停',
+    localeBtn: 'EN',
+    localeTitle: 'Switch to English',
+    linePrefix: '提醒线',
+    lineTitle: '你自定义的手动压缩提醒线（单位 k tokens），不是模型官方上下文上限。按模型分组保存在本机。',
+    compactedBanner: '已压缩 · 等待下一条回复更新上下文',
+    cached: '缓存读取',
+    input: '新增输入',
+    output: '上次输出',
+    untilLine: '距提醒线',
+    overLine: '超出提醒线',
+    unknownModel: '未知模型',
+    tokensSuffix: 'tokens',
+    exactTitle: total => `精确估算：${total}（新增输入 + 缓存读取 + 上次输出）`,
+    deltaLabel: s => `${s} 较上轮`,
+    deltaTitle: d => `较上一轮上下文变化：${d > 0 ? '+' : ''}${d} tokens`,
+    cacheLabel: (pct, dropped) => dropped ? `${pct}% 缓存 · 未命中` : `${pct}% 缓存`,
+    cacheTitle: pct => `提示词缓存命中率：${pct}%（缓存读取 / (新增输入 + 缓存读取)）`,
+    turnsLabel: (turns, comps) => comps > 0 ? `${turns} 轮 · ${comps}×压缩` : `${turns} 轮`,
+    turnsTitle: (turns, comps) => `本会话已完成 ${turns} 次模型调用` + (comps > 0 ? `，触发 ${comps} 次压缩` : ''),
+    sessionLabel: uncached => `实耗 ${uncached}`,
+    sessionTitle: st => `本会话累计消耗（不含缓存）：${st.uncachedTokens.toLocaleString()} tokens\n新增输入 ${st.inputTokens.toLocaleString()} · 输出 ${st.outputTokens.toLocaleString()} · 缓存读取 ${st.cachedTokens.toLocaleString()}` + (st.cacheSavingsRate != null ? `\n累计缓存命中率 ${st.cacheSavingsRate.toFixed(1)}%` : ''),
+    sparklineTitle: (pts, minV, maxV, lineK) => `最近 ${pts} 轮上下文走势 · 范围 ${minV} ~ ${maxV} · 提醒线 ${lineK}k（橙点表示压缩后首轮）`,
+    sparkTurn: n => `第 ${n} 轮`,
+    status: {
+      unbound: '等待绑定会话...',
+      invalid_id: '无效的会话 ID',
+      awaiting_usage: '等待用量数据',
+      unavailable: '会话数据不可用'
+    },
+    refreshFailed: '刷新失败',
+    quotaUnavailable: '配额不可用',
+    allQuotaPools: '全部配额池',
+    otherQuotaPools: n => `其他配额池 (${n})`,
+    groups: {
+      gemini: 'Gemini 模型',
+      argon: 'Gemini 4 Argon',
+      claude: 'Claude 与 GPT 模型'
+    },
+    weeklyLimit: '周配额剩余',
+    fiveHourLimit: '5 小时配额剩余',
+    resetScheduled: '已计划重置',
+    refreshesIn: dur => `${dur}后刷新`
+  },
+  en: {
+    context: 'Context',
+    estimateHelp: 'Estimate = Input + Cache Read + Last Output from the latest call.\nPercent is relative to your own alert line (not an official context window limit).',
+    refreshTitle: 'Refresh now',
+    liveTitle: 'Toggle live auto-refresh while panel is visible',
+    live: 'Live',
+    paused: 'Paused',
+    localeBtn: '中',
+    localeTitle: '切换为中文',
+    linePrefix: 'alert',
+    lineTitle: 'Your own compress alert line (in k tokens). Not an official model context limit. Saved locally per model group.',
+    compactedBanner: 'Compacted · showing pre-compaction context until next reply',
+    cached: 'Cache Read',
+    input: 'Input',
+    output: 'Last Output',
+    untilLine: 'Until alert line',
+    overLine: 'Over alert line',
+    unknownModel: 'Unknown model',
+    tokensSuffix: 'tokens',
+    exactTitle: total => `Exact estimate: ${total} (Input + Cache Read + Last Output)`,
+    deltaLabel: s => `${s} vs prev`,
+    deltaTitle: d => `Context change vs previous reply: ${d > 0 ? '+' : ''}${d} tokens`,
+    cacheLabel: (pct, dropped) => dropped ? `${pct}% cache · miss` : `${pct}% cache`,
+    cacheTitle: pct => `Prompt cache hit rate: ${pct}% (Cache Read / (Input + Cache Read))`,
+    turnsLabel: (turns, comps) => comps > 0 ? `${turns} turns · ${comps}× cmp` : `${turns} turns`,
+    turnsTitle: (turns, comps) => `${turns} model calls in this session` + (comps > 0 ? `, ${comps} compaction(s)` : ''),
+    sessionLabel: uncached => `${uncached} burned`,
+    sessionTitle: st => `Session cumulative uncached: ${st.uncachedTokens.toLocaleString()} tokens\nInput ${st.inputTokens.toLocaleString()} · Output ${st.outputTokens.toLocaleString()} · Cache Read ${st.cachedTokens.toLocaleString()}` + (st.cacheSavingsRate != null ? `\nCumulative cache rate ${st.cacheSavingsRate.toFixed(1)}%` : ''),
+    sparklineTitle: (pts, minV, maxV, lineK) => `Last ${pts} turns trend · range ${minV} – ${maxV} · alert ${lineK}k (amber dot = post-compaction)`,
+    sparkTurn: n => `T${n}`,
+    status: {
+      unbound: 'Waiting for session binding...',
+      invalid_id: 'Invalid session ID',
+      awaiting_usage: 'Awaiting usage data',
+      unavailable: 'Session data unavailable'
+    },
+    refreshFailed: 'Refresh failed',
+    quotaUnavailable: 'Quota unavailable',
+    allQuotaPools: 'All Quota Pools',
+    otherQuotaPools: n => `Other quota pools (${n})`,
+    groups: {
+      gemini: 'Gemini Models',
+      argon: 'Gemini 4 Argon',
+      claude: 'Claude and GPT models'
+    },
+    weeklyLimit: 'Weekly Limit Remaining',
+    fiveHourLimit: 'Five Hour Limit Remaining',
+    resetScheduled: 'Reset scheduled',
+    refreshesIn: dur => `Refreshes in ${dur}`
+  }
+};
+
+const t = () => I18N[currentLocale] || I18N.zh;
 const $ = id => document.getElementById(id);
 const fmt = value => {
   if (value == null) return '--';
@@ -491,6 +698,81 @@ const fmt = value => {
 };
 const fmtSigned = value => value == null ? '--' : `${value > 0 ? '+' : ''}${fmt(value)}`;
 const validId = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value);
+
+function localizeDuration(raw) {
+  if (!raw) return '';
+  if (currentLocale !== 'zh') return raw;
+  return raw
+    .replace(/\b(\d+)\s*days?\b/gi, '$1 天')
+    .replace(/\b(\d+)\s*hours?\b/gi, '$1 小时')
+    .replace(/\b(\d+)\s*minutes?\b/gi, '$1 分钟')
+    .replace(/\b(\d+)\s*mins?\b/gi, '$1 分钟')
+    .replace(/\b(\d+)\s*seconds?\b/gi, '$1 秒')
+    .replace(/\b(\d+)\s*secs?\b/gi, '$1 秒')
+    .replace(/\b(\d+)d\b/gi, '$1 天')
+    .replace(/\b(\d+)h\b/gi, '$1 小时')
+    .replace(/\b(\d+)m\b/gi, '$1 分钟')
+    .replace(/\s*,\s*/g, ' ');
+}
+
+function localizeRefresh(bucket) {
+  if (!bucket) return '';
+  if (bucket.refreshIn) return t().refreshesIn(localizeDuration(bucket.refreshIn));
+  if (bucket.hasResetTime) return t().resetScheduled;
+  if (!bucket.refresh) return '';
+  if (currentLocale !== 'zh') return bucket.refresh;
+  if (/^Reset scheduled$/i.test(bucket.refresh)) return t().resetScheduled;
+  const m = bucket.refresh.match(/^Refreshes in (.+)$/i);
+  return m ? t().refreshesIn(localizeDuration(m[1])) : bucket.refresh;
+}
+
+function localizeBucketName(kind, bucket) {
+  const dict = t();
+  if (currentLocale === 'zh') {
+    if (kind === 'weekly' || /weekly/i.test(bucket?.name || '')) return dict.weeklyLimit;
+    if (kind === 'fiveHour' || /5h|five/i.test(bucket?.name || '')) return dict.fiveHourLimit;
+  }
+  return bucket?.name || (kind === 'weekly' ? dict.weeklyLimit : dict.fiveHourLimit);
+}
+
+function localizeGroupTitle(group, fallbackTitle) {
+  const dict = t();
+  if (group && dict.groups[group]) return dict.groups[group];
+  if (fallbackTitle) return fallbackTitle;
+  return dict.quotaUnavailable;
+}
+
+function applyStaticLocale() {
+  const dict = t();
+  $('hdr-context').textContent = dict.context;
+  $('help-estimate').title = dict.estimateHelp;
+  $('btn-refresh').title = dict.refreshTitle;
+  $('btn-live').title = dict.liveTitle;
+  $('btn-locale').textContent = dict.localeBtn;
+  $('btn-locale').title = dict.localeTitle;
+  $('lbl-line-prefix').textContent = dict.linePrefix;
+  $('line-wrap').title = dict.lineTitle;
+  $('compacted-text').textContent = dict.compactedBanner;
+  $('lbl-cached').textContent = dict.cached;
+  $('lbl-input').textContent = dict.input;
+  $('lbl-output').textContent = dict.output;
+  $('bar-cached').title = dict.cached;
+  $('bar-input').title = dict.input;
+  $('bar-output').title = dict.output;
+  updateLiveButtonUI();
+}
+
+function toggleLocale() {
+  currentLocale = currentLocale === 'zh' ? 'en' : 'zh';
+  try { localStorage.setItem('contextMonitor:locale', currentLocale); } catch {}
+  applyStaticLocale();
+  if (lastStatusData) renderContext(lastStatusData);
+  else clearContext(resolveClientConversationId().status === 'valid' ? 'unavailable' : resolveClientConversationId().status);
+  renderQuota(currentGroup, lastQuotaFailed);
+  post('/api/settings', { locale: currentLocale })
+    .then(res => { if (res?.settings) applyServerSettings(res.settings); })
+    .catch(() => {});
+}
 
 function resolveClientConversationId() {
   const supplied = window.sidecar?.conversationId;
@@ -511,10 +793,9 @@ function groupOf(model) {
   if (/(?:^|[^a-z0-9])(claude|gpt|sonnet|opus|haiku)(?:[^a-z0-9]|$)/i.test(model)) return 'claude';
   return null;
 }
-const groupTitle = group => quotaCache[group]?.title || ({ argon: 'Gemini 4 Argon', gemini: 'Gemini Models', claude: 'Claude and GPT models' })[group] || 'Quota unavailable';
 
 function messageFor(status) {
-  return ({ unbound: 'Waiting for session binding...', invalid_id: 'Invalid session ID', awaiting_usage: 'Awaiting usage data', unavailable: 'Session data unavailable' })[status] || 'Session data unavailable';
+  return t().status[status] || t().status.unavailable;
 }
 
 // Temporary compress line (in k tokens), user-editable and persisted to local JSON settings file
@@ -526,12 +807,13 @@ let serverSettingsLoaded = false;
 const lineGroupOf = model => groupOf(model) || 'default';
 const lineStoreKey = model => `compressLineK:group:${lineGroupOf(model)}`;
 const validLineK = v => Number.isFinite(v) && v >= 1 && v <= 5000;
+
 function updateLiveButtonUI() {
   const btn = $('btn-live');
   const lbl = $('live-label');
   if (!btn || !lbl) return;
   btn.classList.toggle('active', autoRefreshEnabled);
-  lbl.textContent = autoRefreshEnabled ? 'Live' : 'Paused';
+  lbl.textContent = autoRefreshEnabled ? t().live : t().paused;
 }
 function stopLivePolling() {
   if (liveTimer) {
@@ -583,9 +865,16 @@ function applyServerSettings(settings) {
     showAllQuotasEnabled = settings.showAllQuotas;
     quotaToggleChanged = true;
   }
+  let localeChanged = false;
+  if ((settings.locale === 'zh' || settings.locale === 'en') && currentLocale !== settings.locale) {
+    currentLocale = settings.locale;
+    try { localStorage.setItem('contextMonitor:locale', currentLocale); } catch {}
+    applyStaticLocale();
+    localeChanged = true;
+  }
   serverSettingsLoaded = true;
-  if (linesChanged && lastStatusData) renderContext(lastStatusData);
-  if (quotaToggleChanged && quotaGroupsList.length > 0) renderQuota(currentGroup, lastQuotaFailed);
+  if ((linesChanged || localeChanged) && lastStatusData) renderContext(lastStatusData);
+  if ((quotaToggleChanged || localeChanged) && quotaGroupsList.length > 0) renderQuota(currentGroup, lastQuotaFailed);
 }
 async function syncSettingsFromServer(force = false) {
   const now = Date.now();
@@ -613,9 +902,141 @@ function saveLineK(v, model) {
     .catch(() => {});
 }
 
-function setBadge(message) {
-  $('quota-status-badge').textContent = message || '';
-  $('quota-status-badge').style.color = message === 'Refresh failed' ? '#f87171' : '#71717a';
+function setBadge(kind) {
+  const el = $('quota-status-badge');
+  if (kind === 'failed') {
+    el.textContent = t().refreshFailed;
+    el.style.color = '#f87171';
+  } else if (kind === 'unavailable') {
+    el.textContent = t().quotaUnavailable;
+    el.style.color = '#71717a';
+  } else {
+    el.textContent = '';
+    el.style.color = '#71717a';
+  }
+}
+
+function niceCeilTokens(val) {
+  if (!Number.isFinite(val) || val <= 0) return 10000;
+  const steps = [10000, 20000, 25000, 50000, 100000, 150000, 200000, 250000, 300000, 400000, 500000, 750000, 1000000];
+  for (const s of steps) {
+    if (val <= s) return s;
+  }
+  return Math.ceil(val / 250000) * 250000;
+}
+
+function fmtAxis(val) {
+  if (val <= 0) return '0';
+  if (val >= 1e6) return (val % 1e6 === 0 ? (val / 1e6).toFixed(0) : (val / 1e6).toFixed(1)) + 'M';
+  if (val >= 1e3) return (val % 1e3 === 0 ? (val / 1e3).toFixed(0) : (val / 1e3).toFixed(1)) + 'k';
+  return String(Math.round(val));
+}
+
+function renderSparkline(history, cap, lineK, totalTurns) {
+  const wrap = $('sparkline-wrap');
+  const svg = $('sparkline-svg');
+  if (!Array.isArray(history) || history.length < 2) {
+    wrap.style.display = 'none';
+    svg.textContent = '';
+    return;
+  }
+
+  wrap.style.display = 'block';
+  const ns = 'http://www.w3.org/2000/svg';
+  const measuredW = Math.round(svg.getBoundingClientRect().width);
+  const W = measuredW >= 80 ? measuredW : 300;
+  const H = 54;
+  const padY = 4;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+
+  const vals = history.map(p => p.total);
+  const minVal = Math.min(...vals);
+  const maxVal = Math.max(...vals);
+  const showCapInScale = cap > 0 && maxVal >= cap * 0.35;
+  const yMax = showCapInScale
+    ? Math.max(cap, niceCeilTokens(maxVal * 1.1))
+    : niceCeilTokens(maxVal * 1.25);
+
+  const xOf = idx => history.length === 1 ? W : (idx / (history.length - 1)) * (W - 6) + 3;
+  const yOf = val => padY + (1 - Math.min(1, Math.max(0, val / yMax))) * (H - padY * 2);
+
+  $('spark-y-top').textContent = fmtAxis(yMax);
+  $('spark-y-mid').textContent = fmtAxis(Math.round(yMax / 2));
+  $('spark-y-bot').textContent = '0';
+  const endTurn = typeof totalTurns === 'number' && totalTurns >= history.length ? totalTurns : history.length;
+  const startTurn = Math.max(1, endTurn - history.length + 1);
+  $('spark-x-start').textContent = t().sparkTurn(startTurn);
+  $('spark-x-end').textContent = t().sparkTurn(endTurn);
+
+  svg.textContent = '';
+
+  // Subtle horizontal gridlines (top, mid, bottom)
+  for (const frac of [0, 0.5, 1]) {
+    const gy = padY + frac * (H - padY * 2);
+    const grid = document.createElementNS(ns, 'line');
+    grid.setAttribute('x1', '0');
+    grid.setAttribute('x2', String(W));
+    grid.setAttribute('y1', gy.toFixed(1));
+    grid.setAttribute('y2', gy.toFixed(1));
+    grid.setAttribute('stroke', 'rgba(63, 63, 70, 0.45)');
+    grid.setAttribute('stroke-width', '1');
+    svg.appendChild(grid);
+  }
+
+  // Dashed alert-line reference if within chart range
+  if (cap > 0 && cap <= yMax) {
+    const lineY = yOf(cap);
+    const refLine = document.createElementNS(ns, 'line');
+    refLine.setAttribute('x1', '0');
+    refLine.setAttribute('x2', String(W));
+    refLine.setAttribute('y1', lineY.toFixed(1));
+    refLine.setAttribute('y2', lineY.toFixed(1));
+    refLine.setAttribute('stroke', 'rgba(251, 191, 36, 0.55)');
+    refLine.setAttribute('stroke-width', '1');
+    refLine.setAttribute('stroke-dasharray', '3 3');
+    svg.appendChild(refLine);
+  }
+
+  const pts = history.map((p, i) => `${xOf(i).toFixed(1)},${yOf(p.total).toFixed(1)}`);
+  const baseY = (H - padY).toFixed(1);
+
+  const area = document.createElementNS(ns, 'polygon');
+  area.setAttribute('points', `${xOf(0).toFixed(1)},${baseY} ${pts.join(' ')} ${xOf(history.length - 1).toFixed(1)},${baseY}`);
+  area.setAttribute('fill', 'rgba(168, 85, 247, 0.16)');
+  svg.appendChild(area);
+
+  const poly = document.createElementNS(ns, 'polyline');
+  poly.setAttribute('points', pts.join(' '));
+  poly.setAttribute('fill', 'none');
+  poly.setAttribute('stroke', '#a855f7');
+  poly.setAttribute('stroke-width', '1.75');
+  poly.setAttribute('stroke-linejoin', 'round');
+  poly.setAttribute('stroke-linecap', 'round');
+  svg.appendChild(poly);
+
+  // Mark post-compaction points with amber dots
+  for (let i = 0; i < history.length; i++) {
+    if (!history[i].compacted) continue;
+    const dot = document.createElementNS(ns, 'circle');
+    dot.setAttribute('cx', xOf(i).toFixed(1));
+    dot.setAttribute('cy', yOf(history[i].total).toFixed(1));
+    dot.setAttribute('r', '3');
+    dot.setAttribute('fill', '#fbbf24');
+    svg.appendChild(dot);
+  }
+
+  // Highlight latest point with a clean circular dot
+  const lastIdx = history.length - 1;
+  const lastDot = document.createElementNS(ns, 'circle');
+  lastDot.setAttribute('cx', xOf(lastIdx).toFixed(1));
+  lastDot.setAttribute('cy', yOf(history[lastIdx].total).toFixed(1));
+  lastDot.setAttribute('r', '2.8');
+  lastDot.setAttribute('fill', '#ffffff');
+  lastDot.setAttribute('stroke', '#a855f7');
+  lastDot.setAttribute('stroke-width', '1.5');
+  svg.appendChild(lastDot);
+
+  wrap.title = t().sparklineTitle(history.length, fmt(minVal), fmt(maxVal), lineK);
 }
 
 function clearContext(status) {
@@ -623,10 +1044,15 @@ function clearContext(status) {
   $('line-wrap').style.display = 'none';
   $('compacted-banner').style.display = 'none';
   $('usage-pct').textContent = '--';
-  $('model-tag').textContent = status === 'awaiting_usage' ? 'Awaiting usage data' : '--';
+  $('usage-pct').title = '';
+  $('model-tag').textContent = status === 'awaiting_usage' ? messageFor('awaiting_usage') : '--';
   $('metrics-row').style.display = 'none';
   $('pill-delta').style.display = 'none';
   $('pill-cache').style.display = 'none';
+  $('pill-turns').style.display = 'none';
+  $('pill-session').style.display = 'none';
+  $('sparkline-wrap').style.display = 'none';
+  $('sparkline-svg').textContent = '';
   $('progress-bar-wrap').classList.remove('warn-line', 'over-line');
   for (const part of ['cached', 'input', 'output']) {
     $(`bar-${part}`).style.width = '0%';
@@ -635,7 +1061,7 @@ function clearContext(status) {
   }
   $('dot-free').className = 'color-dot-free';
   $('lbl-free').className = 'text-zinc-500';
-  $('lbl-free').textContent = 'Until compress line';
+  $('lbl-free').textContent = t().untilLine;
   $('val-free').className = 'text-zinc-500';
   $('val-free').textContent = '--';
   $('pct-free').className = 'font-semibold text-zinc-400 w-fixed-pct';
@@ -643,6 +1069,7 @@ function clearContext(status) {
 }
 
 function renderContext(data) {
+  const dict = t();
   if (data.contextStatus !== 'ready') {
     clearContext(data.contextStatus);
     if (data.modelName) $('model-tag').textContent = data.modelName;
@@ -664,17 +1091,17 @@ function renderContext(data) {
   linePctEl.textContent = `${(ratio * 100).toFixed(1)}%`;
   linePctEl.className = isOver ? 'text-red-400 font-semibold' : isWarn ? 'text-amber-400 font-semibold' : 'text-zinc-300';
 
-  $('usage-pct').textContent = `${fmt(data.totalUsed)} tokens`;
-  $('usage-pct').title = `Exact estimate: ${data.totalUsed} (Input + Cache Read + Last Output)`;
-  $('model-tag').textContent = data.modelName || 'Unknown model';
+  $('usage-pct').textContent = `${fmt(data.totalUsed)} ${dict.tokensSuffix}`;
+  $('usage-pct').title = dict.exactTitle(data.totalUsed.toLocaleString());
+  $('model-tag').textContent = data.modelName || dict.unknownModel;
 
-  // Turn delta & cache hit rate pills
+  // Metrics pills: delta, cache hit rate, turns/compactions, session uncached burn
   let hasMetrics = false;
   const deltaEl = $('pill-delta');
   if (typeof data.delta === 'number' && Number.isFinite(data.delta)) {
     deltaEl.style.display = 'inline-flex';
-    deltaEl.textContent = `${fmtSigned(data.delta)} vs prev`;
-    deltaEl.title = `Context change vs previous reply: ${data.delta > 0 ? '+' : ''}${data.delta} tokens`;
+    deltaEl.textContent = dict.deltaLabel(fmtSigned(data.delta));
+    deltaEl.title = dict.deltaTitle(data.delta);
     deltaEl.className = data.delta < 0
       ? 'metric-pill good'
       : data.delta >= 20000
@@ -689,8 +1116,8 @@ function renderContext(data) {
   if (typeof data.cacheHitRate === 'number' && Number.isFinite(data.cacheHitRate)) {
     cacheEl.style.display = 'inline-flex';
     const roundedCache = Math.round(data.cacheHitRate);
-    cacheEl.textContent = data.cacheDropped ? `${roundedCache}% cache · miss` : `${roundedCache}% cache`;
-    cacheEl.title = `Prompt cache hit rate: ${data.cacheHitRate.toFixed(1)}% (Cache Read / (Input + Cache Read))`;
+    cacheEl.textContent = dict.cacheLabel(roundedCache, data.cacheDropped);
+    cacheEl.title = dict.cacheTitle(data.cacheHitRate.toFixed(1));
     cacheEl.className = data.cacheDropped
       ? 'metric-pill danger'
       : data.cacheHitRate >= 60
@@ -700,9 +1127,33 @@ function renderContext(data) {
   } else {
     cacheEl.style.display = 'none';
   }
+
+  const turnsEl = $('pill-turns');
+  if (typeof data.turnCount === 'number' && data.turnCount > 0) {
+    const comps = typeof data.compactionCount === 'number' ? data.compactionCount : 0;
+    turnsEl.style.display = 'inline-flex';
+    turnsEl.textContent = dict.turnsLabel(data.turnCount, comps);
+    turnsEl.title = dict.turnsTitle(data.turnCount, comps);
+    turnsEl.className = comps > 0 ? 'metric-pill warn' : 'metric-pill';
+    hasMetrics = true;
+  } else {
+    turnsEl.style.display = 'none';
+  }
+
+  const sessionEl = $('pill-session');
+  if (data.sessionTotals && typeof data.sessionTotals.uncachedTokens === 'number') {
+    sessionEl.style.display = 'inline-flex';
+    sessionEl.textContent = dict.sessionLabel(fmt(data.sessionTotals.uncachedTokens));
+    sessionEl.title = dict.sessionTitle(data.sessionTotals);
+    sessionEl.className = 'metric-pill';
+    hasMetrics = true;
+  } else {
+    sessionEl.style.display = 'none';
+  }
+
   $('metrics-row').style.display = hasMetrics ? 'flex' : 'none';
 
-  // Normalize bar scale when totalUsed exceeds compress line so segments never distort or clip
+  // Normalize bar scale when totalUsed exceeds alert line so segments never distort or clip
   const barWrap = $('progress-bar-wrap');
   barWrap.classList.toggle('warn-line', isWarn);
   barWrap.classList.toggle('over-line', isOver);
@@ -716,11 +1167,13 @@ function renderContext(data) {
     $(`pct-${part}`).textContent = linePct ? `${linePct}%` : '--%';
   }
 
+  renderSparkline(data.history, cap, lineK, data.turnCount);
+
   if (isOver) {
     const over = data.totalUsed - cap;
     $('dot-free').className = 'color-dot bg-red';
     $('lbl-free').className = 'text-red-400 font-medium';
-    $('lbl-free').textContent = 'Over compress line';
+    $('lbl-free').textContent = dict.overLine;
     $('val-free').className = 'text-red-400';
     $('val-free').textContent = `+${fmt(over)}`;
     $('pct-free').className = 'font-semibold text-red-400 w-fixed-pct';
@@ -729,7 +1182,7 @@ function renderContext(data) {
     const left = Math.max(0, cap - data.totalUsed);
     $('dot-free').className = isWarn ? 'color-dot bg-amber' : 'color-dot-free';
     $('lbl-free').className = isWarn ? 'text-amber-400' : 'text-zinc-500';
-    $('lbl-free').textContent = 'Until compress line';
+    $('lbl-free').textContent = dict.untilLine;
     $('val-free').className = isWarn ? 'text-amber-400' : 'text-zinc-500';
     $('val-free').textContent = fmt(left);
     $('pct-free').className = isWarn ? 'font-semibold text-amber-400 w-fixed-pct' : 'font-semibold text-zinc-400 w-fixed-pct';
@@ -779,8 +1232,8 @@ function renderBucket(kind, bucket) {
   if (!bucket) return;
   const suffix = kind === 'weekly' ? 'weekly' : 'fivehour';
   const colors = quotaColorFor(bucket.pct);
-  $(`lbl-${suffix}`).textContent = bucket.name || (kind === 'weekly' ? 'Weekly Limit Remaining' : 'Five Hour Limit Remaining');
-  $(`${suffix}-refresh`).textContent = bucket.refresh || '';
+  $(`lbl-${suffix}`).textContent = localizeBucketName(kind, bucket);
+  $(`${suffix}-refresh`).textContent = localizeRefresh(bucket);
   const pctEl = $(`pct-${suffix}`);
   pctEl.textContent = bucket.pct == null ? '--%' : `${bucket.pct}%`;
   pctEl.className = `num text-xs font-bold ${colors.text}`;
@@ -789,19 +1242,20 @@ function renderBucket(kind, bucket) {
   circleEl.setAttribute('stroke-dasharray', `${bucket.pct ?? 0}, 100`);
 }
 
-function buildOtherBucketRow(fallbackLabel, bucket) {
+function buildOtherBucketRow(kind, bucket) {
   const row = document.createElement('div');
   row.className = 'other-bucket-row';
 
   const left = document.createElement('div');
   const lbl = document.createElement('div');
   lbl.className = 'text-11 font-medium text-zinc-300';
-  lbl.textContent = bucket.name || fallbackLabel;
+  lbl.textContent = localizeBucketName(kind, bucket);
   left.appendChild(lbl);
-  if (bucket.refresh) {
+  const refreshText = localizeRefresh(bucket);
+  if (refreshText) {
     const ref = document.createElement('div');
     ref.className = 'text-10 text-zinc-500';
-    ref.textContent = bucket.refresh;
+    ref.textContent = refreshText;
     left.appendChild(ref);
   }
 
@@ -835,7 +1289,7 @@ function renderOtherQuotas(otherGroups, forceExpanded = false) {
   wrap.style.display = 'block';
   const expanded = forceExpanded || showAllQuotasEnabled;
   btn.style.display = forceExpanded ? 'none' : 'flex';
-  label.textContent = `Other quota pools (${otherGroups.length})`;
+  label.textContent = t().otherQuotaPools(otherGroups.length);
   caret.textContent = expanded ? '▾' : '▸';
   list.style.display = expanded ? 'flex' : 'none';
   list.textContent = '';
@@ -846,10 +1300,10 @@ function renderOtherQuotas(otherGroups, forceExpanded = false) {
     block.className = 'other-group-block';
     const title = document.createElement('div');
     title.className = 'other-group-title';
-    title.textContent = g.title;
+    title.textContent = localizeGroupTitle(g.id, g.title);
     block.appendChild(title);
-    if (g.weekly) block.appendChild(buildOtherBucketRow('Weekly Limit Remaining', g.weekly));
-    if (g.fiveHour) block.appendChild(buildOtherBucketRow('Five Hour Limit Remaining', g.fiveHour));
+    if (g.weekly) block.appendChild(buildOtherBucketRow('weekly', g.weekly));
+    if (g.fiveHour) block.appendChild(buildOtherBucketRow('fiveHour', g.fiveHour));
     list.appendChild(block);
   }
 }
@@ -868,25 +1322,25 @@ function renderQuota(group, failed = false) {
   const hasPrimary = Boolean(primary && (primary.weekly || primary.fiveHour));
 
   if (hasPrimary) {
-    $('quota-title').textContent = primary.title || groupTitle(group);
+    $('quota-title').textContent = localizeGroupTitle(group, primary.title);
     renderBucket('weekly', primary.weekly);
     renderBucket('fiveHour', primary.fiveHour);
     const others = quotaGroupsList.filter(g => g.id !== group);
     renderOtherQuotas(others, false);
-    setBadge(failed ? 'Refresh failed' : '');
+    setBadge(failed ? 'failed' : '');
     return;
   }
 
   renderBucket('weekly', null);
   renderBucket('fiveHour', null);
   if (quotaGroupsList.length > 0) {
-    $('quota-title').textContent = 'All Quota Pools';
+    $('quota-title').textContent = t().allQuotaPools;
     renderOtherQuotas(quotaGroupsList, true);
-    setBadge(failed ? 'Refresh failed' : '');
+    setBadge(failed ? 'failed' : '');
   } else {
-    $('quota-title').textContent = groupTitle(group);
+    $('quota-title').textContent = localizeGroupTitle(group, quotaCache[group]?.title);
     renderOtherQuotas([], false);
-    setBadge(failed ? 'Refresh failed' : group ? 'Quota unavailable' : '');
+    setBadge(failed ? 'failed' : group ? 'unavailable' : '');
   }
 }
 
@@ -938,7 +1392,7 @@ async function refreshContextData(options = {}) {
         lastStatusData = data;
         renderContext(data);
       } catch {
-        if (isCurrent()) setBadge('Refresh failed');
+        if (isCurrent()) setBadge('failed');
         return;
       }
       const sig = `${data.modelName || ''}|${data.totalUsed ?? ''}|${data.turnCount ?? ''}|${data.compacted ? 1 : 0}`;
@@ -1015,12 +1469,23 @@ function scheduleWakeRefresh() {
     if (!document.hidden) refreshContextData({ forceQuota: true, forceSettings: true });
   }, 150);
 }
+
 document.addEventListener('DOMContentLoaded', () => {
-  updateLiveButtonUI();
+  try {
+    const savedLocale = localStorage.getItem('contextMonitor:locale');
+    if (savedLocale === 'zh' || savedLocale === 'en') currentLocale = savedLocale;
+  } catch {}
+  applyStaticLocale();
   refreshContextData({ forceQuota: true, forceSettings: true }).finally(syncLivePolling);
 });
 document.addEventListener('visibilitychange', scheduleWakeRefresh);
 window.addEventListener('focus', scheduleWakeRefresh);
+window.addEventListener('resize', () => {
+  if (lastStatusData?.contextStatus === 'ready') {
+    const lineK = getLineK(lastStatusData.modelName);
+    renderSparkline(lastStatusData.history, lineK * 1000, lineK, lastStatusData.turnCount);
+  }
+});
 $('line-input').addEventListener('change', () => {
   const model = lastStatusData?.modelName;
   const v = Math.round(Number($('line-input').value));

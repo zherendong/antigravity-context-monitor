@@ -2,7 +2,7 @@
   "name": "context-monitor",
   "displayName": "Context & Quota Monitor",
   "description": "Fork of aegithalosss/antigravity-context-monitor — a community-built, Claude Code-inspired context estimate and quota viewer for Antigravity IDE. (Unofficial, not affiliated with Google or Anthropic)",
-  "version": "1.0.3-fork.1",
+  "version": "1.0.3-fork.2",
   "author": "aegithalos",
   "upstream": "https://github.com/aegithalosss/antigravity-context-monitor",
   "credits": {

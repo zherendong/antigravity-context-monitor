@@ -16,12 +16,14 @@ import { basename, dirname, resolve, sep } from 'node:path';
 
 export const READ_CHUNK_BYTES = 256 * 1024;
 export const DEFAULT_MAX_CACHE_ENTRIES = 32;
+export const MAX_HISTORY_POINTS = 32;
 export const MIN_COMPRESS_LINE_K = 1;
 export const MAX_COMPRESS_LINE_K = 5000;
 export const DEFAULT_SETTINGS = Object.freeze({
   compressLines: Object.freeze({ claude: 100, gemini: 300, default: 100 }),
   autoRefresh: true,
-  showAllQuotas: false
+  showAllQuotas: false,
+  locale: 'zh'
 });
 
 export function isValidConversationId(id) {
@@ -128,14 +130,19 @@ export function createParserState() {
     cacheDropped: false,
     awaiting: false,
     compacted: false,
-    compactionCount: 0
+    compactionCount: 0,
+    pendingCompactionMark: false,
+    history: [],
+    cumulative: { inputTokens: 0, cachedTokens: 0, outputTokens: 0 }
   };
 }
 
 function cloneParserState(state) {
   return {
     ...state,
-    usage: state.usage ? { ...state.usage } : null
+    usage: state.usage ? { ...state.usage } : null,
+    history: state.history.map(point => ({ ...point })),
+    cumulative: { ...state.cumulative }
   };
 }
 
@@ -160,6 +167,7 @@ export function feedTranscriptLine(state, line) {
   } else if (event.type === 'CHECKPOINT') {
     state.compacted = true;
     state.compactionCount += 1;
+    state.pendingCompactionMark = true;
     state.hadCacheBefore = false;
     state.cacheDropped = false;
   } else if (event.type === 'PLANNER_RESPONSE') {
@@ -175,6 +183,14 @@ export function feedTranscriptLine(state, line) {
       state.delta = state.lastValidTotal === null ? null : nextTotal - state.lastValidTotal;
       state.lastValidTotal = nextTotal;
       state.turnCount += 1;
+      state.cumulative.inputTokens += nextUsage.inputTokens;
+      state.cumulative.cachedTokens += nextUsage.cachedTokens;
+      state.cumulative.outputTokens += nextUsage.outputTokens;
+      state.history.push({ total: nextTotal, compacted: state.pendingCompactionMark });
+      if (state.history.length > MAX_HISTORY_POINTS) {
+        state.history.shift();
+      }
+      state.pendingCompactionMark = false;
       state.cacheDropped = nextUsage.cachedTokens === 0 && nextUsage.inputTokens > 0 && state.hadCacheBefore;
       if (nextUsage.cachedTokens > 0) {
         state.hadCacheBefore = true;
@@ -201,6 +217,15 @@ export function finalizeParserState(state) {
   const cacheHitRate = usage && promptTokens > 0
     ? Number(((usage.cachedTokens / promptTokens) * 100).toFixed(1))
     : null;
+  const cum = state.cumulative;
+  const cumPromptTokens = cum.inputTokens + cum.cachedTokens;
+  const sessionTotals = state.turnCount > 0 ? {
+    inputTokens: cum.inputTokens,
+    cachedTokens: cum.cachedTokens,
+    outputTokens: cum.outputTokens,
+    uncachedTokens: cum.inputTokens + cum.outputTokens,
+    cacheSavingsRate: cumPromptTokens > 0 ? Number(((cum.cachedTokens / cumPromptTokens) * 100).toFixed(1)) : null
+  } : null;
 
   return {
     modelName,
@@ -213,7 +238,9 @@ export function finalizeParserState(state) {
     cacheDropped: usage ? state.cacheDropped : false,
     awaiting: state.awaiting,
     compacted: state.compacted,
-    compactionCount: state.compactionCount
+    compactionCount: state.compactionCount,
+    history: state.history.map(point => ({ ...point })),
+    sessionTotals
   };
 }
 
@@ -361,8 +388,12 @@ export function sanitizeSettings(raw, base = DEFAULT_SETTINGS) {
   const showAllQuotas = typeof raw?.showAllQuotas === 'boolean'
     ? raw.showAllQuotas
     : (typeof base?.showAllQuotas === 'boolean' ? base.showAllQuotas : DEFAULT_SETTINGS.showAllQuotas);
+  const validLocale = value => value === 'zh' || value === 'en';
+  const locale = validLocale(raw?.locale)
+    ? raw.locale
+    : (validLocale(base?.locale) ? base.locale : DEFAULT_SETTINGS.locale);
 
-  return { compressLines, autoRefresh, showAllQuotas };
+  return { compressLines, autoRefresh, showAllQuotas, locale };
 }
 
 export function parseBucket(b) {
@@ -371,11 +402,15 @@ export function parseBucket(b) {
   const isValid = typeof frac === 'number' && Number.isFinite(frac) && frac >= 0 && frac <= 1;
   const pct = isValid ? Math.floor(Number((frac * 100).toFixed(6))) : null;
   const match = typeof b.description === 'string' ? b.description.match(/in ([^.]+)/) : null;
-  const refreshText = match ? `Refreshes in ${match[1].trim()}` : (b.resetTime ? 'Reset scheduled' : '');
+  const refreshIn = match ? match[1].trim() : null;
+  const hasResetTime = Boolean(b.resetTime);
+  const refreshText = refreshIn ? `Refreshes in ${refreshIn}` : (hasResetTime ? 'Reset scheduled' : '');
   return {
     pct,
     name: b.displayName || 'Limit Remaining',
-    refresh: refreshText
+    refresh: refreshText,
+    refreshIn,
+    hasResetTime
   };
 }
 

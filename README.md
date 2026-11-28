@@ -40,7 +40,7 @@
 - Antigravity 官方目前没有公布各模型的真实上下文上限和自动压缩触发点。因此，**本插件不猜测、也不内置任何假装成官方数据的容量上限**。
 - 面板右上角的 `of line [ 100 ] k` 是**你自己设定的手动压缩提醒线**（单位为 `k` tokens，可输入范围 `1–5000`）。
 - 初始默认值按额度分组自动设定：**所有 Gemini 模型（含 Argon、Carbon、Orchestrator 等）统一默认 `300`k**、**Claude / GPT 默认 `100`k**。
-- 压缩线改为**同一组额度共用一条**，保存在面板页面的 `localStorage`（键名 `compressLineK:group:<group>`，目前仅有 `gemini`、`claude` 两组，未匹配模型回退为 `default`，同时有当前页面内存回退）中：在一个 Gemini 窗口修改后，所有 Gemini 模型都会跟着变；Claude 和 GPT 共用另一条。**不保证跨存储域或重启后保留，其他已打开面板也不会立即同步更新**。面板上的百分比、进度条长度以及 `Until compress line`（距离压缩线剩余量）全部相对于这条线计算。
+- 压缩线按**同一组额度共用一条**，由当前 fork 持久化保存到本机 `~/.gemini/config/context-monitor-settings.json`（同时保留 `localStorage` 与内存回退）：在一个 Gemini 窗口修改后，所有 Gemini 模型都会同步更新，重启后依然保留；Claude 和 GPT 共用另一条。面板上的百分比、进度条长度以及 `距提醒线`（距离提醒线剩余量）全部相对于这条线计算。
 - **作者个人样本观察（仅供参考，非官方结论或额度保证）**：
   - 在个人使用样本中观察到，上下文越大，单次回复（尤其是带多步工具调用往返）消耗的配额往往越多。
   - **作者本人日常习惯**：**Argon 和 Claude 通常在 `100k` 以内手动压缩**（在作者个人的少量测试样本中，Claude 在 `60k` 左右时曾观察到单次回复消耗在周额度的 `1%` 以内，但实际消耗受具体任务与工具调用影响，不做保证）；**Gemini 3.8 在作者实测中观察到会在 `250k` 左右触发自动压缩**（默认提醒线设为 `300k`，如希望在之前收到提醒可自行调小）。
@@ -49,8 +49,8 @@
 
 1. **配额显示可能延迟更新**：
    - 面板展示本机接口返回的配额。作者曾观察到，停止对话时显示剩余 `5%`，稍后刷新变为 `0%`；具体扣减时点和原因未独立核实。请将百分比作为参考，避免依赖最后几个百分点安排任务。
-2. **仅在打开、切回或手动点击时刷新**：
-   - 插件**没有后台定时轮询**。它只在面板初次加载（`DOMContentLoaded`）、面板从隐藏切回可见（`visibilitychange`）、窗口重新获得焦点（`focus`），或你手动点击左上角刷新图标时读取一次最新数据。
+2. **实时自动刷新（可一键暂停）**：
+   - 当前 fork 默认在面板可见时开启 **Live / 实时** 轻量增量刷新（每 `2.5s` 检查一次文件 `mtime + size + inode`，文件未变时不读取磁盘；面板隐藏时自动暂停，可点击顶部 `实时 / 暂停` 按钮切换）。配额接口仍按需/节流刷新（默认 `60s` 缓存，或用量/模型变化及手动点击刷新时更新）。
 3. **部分情况可能显示 `Unknown model`**：
    - 仅当对话日志既没有 `<USER_SETTINGS_CHANGE>` 记录（或该行因过长被截断），同时 `PLANNER_RESPONSE` 中也不包含 `model` 字段（例如旧版宿主或尚无模型回复）时，插件才无法识别模型名及对应的配额分组。
 4. **随 Antigravity 更新可能失效**：
@@ -58,18 +58,19 @@
 
 ### 4. 目录结构、安装、打开与卸载
 
-- **实测环境**：已在 Windows 平台的 Antigravity 环境中验证；当前验证环境报告的语言服务版本（`ANTIGRAVITY_LS_VERSION`）为 `hub-2.35.2`。macOS、Linux 及其他版本环境尚未验证。
+- **实测环境**：已在 Windows 与 macOS 平台的 Antigravity 环境中验证；Linux 环境路径结构相同，按需参考。
 - **手工安装步骤**：
   1. 下载或克隆本仓库 `antigravity-context-monitor`。
-  2. 将仓库文件夹重命名（或将其内部文件复制）为 **`context-monitor`**，放置到宿主的插件目录下（请确保 `plugin.json` 直接位于 `context-monitor/` 根目录，不要多套一层父文件夹）：
+  2. 将仓库文件夹重命名（或软链 / 复制其内部文件）为 **`context-monitor`**，放置到宿主的插件目录下（请确保 `plugin.json` 直接位于 `context-monitor/` 根目录，不要多套一层父文件夹）：
      - Windows（已验证）：`C:\Users\<用户名>\.gemini\config\plugins\context-monitor\`
-     - macOS / Linux（路径结构参考，尚未验证）：`~/.gemini/config/plugins/context-monitor/`
+     - macOS（已验证）/ Linux：`~/.gemini/config/plugins/context-monitor/`
   3. 放置后的目录结构如下：
 
 ```text
 context-monitor/
 ├── LICENSE
 ├── README.md
+├── FORK_CHANGES.md
 ├── plugin.json
 ├── 01purple-Argon-context.png
 ├── 02blue-gemini-context.png
@@ -78,6 +79,8 @@ context-monitor/
     └── context-monitor/
         ├── sidecar.json
         ├── server.mjs
+        ├── lib.mjs
+        ├── lib.test.mjs
         └── index.html
 ```
 
@@ -89,7 +92,7 @@ context-monitor/
 
 - **卸载与残留说明**：
   - **卸载顺序**：请**先退出 Antigravity**，再删除本插件的 `context-monitor` 目录，然后重新打开 Antigravity（避免后台服务仍在运行或文件被占用）。
-  - **残留说明**：插件自身代码不另行写入配置文件；压缩线设置（`compressLineK:group:<group>`）可能留在宿主的 `localStorage` 中，宿主也可能保留运行日志或缓存。
+  - **残留说明**：当前 fork 会将面板配置保存在 `~/.gemini/config/context-monitor-settings.json`（如需清理请一并删除）；宿主的 `localStorage` 中也可能残留回退键（`compressLineK:group:<group>`、`contextMonitor:locale`）或运行日志/缓存。
 
 ### 5. 隐私与安全边界
 
@@ -157,7 +160,7 @@ An unofficial, local side-panel plugin for Antigravity IDE that displays **estim
   2. Follow steps `1 -> 2 -> 3` shown in `./03how-to-use.png` above: click **① the top-right panel menu icon** ➔ select **② `Extensions`** ➔ click **③ `Context Monitor`**.
 - **Uninstallation & Residue**:
   - **Uninstall Order**: First **quit Antigravity**, delete the `context-monitor` plugin directory, and then reopen Antigravity (to avoid the background process still running or locking files).
-  - **Residue Disclosure**: The plugin's own code does not write separate configuration files; custom compress line settings (`compressLineK:group:<group>`) may remain in the host's `localStorage`, and the host may also retain runtime logs or cache.
+  - **Residue Disclosure**: This fork persists panel preferences to `~/.gemini/config/context-monitor-settings.json`; delete that file during uninstall if you also want to clear saved settings. Custom `localStorage` fallback keys (`compressLineK:group:<group>`, `contextMonitor:locale`) and host runtime logs/caches may remain.
 
 ### 5. Privacy & Security Boundaries
 

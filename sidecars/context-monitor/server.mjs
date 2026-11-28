@@ -128,6 +128,8 @@ function handleStatus(params) {
     cacheDropped: parsed?.cacheDropped ?? false,
     compacted: parsed?.compacted ?? false,
     compactionCount: parsed?.compactionCount ?? 0,
+    history: parsed?.history ?? [],
+    sessionTotals: parsed?.sessionTotals ?? null,
     breakdown: parsed?.usage || { inputTokens: null, cachedTokens: null, outputTokens: null }
   };
 }
@@ -140,7 +142,7 @@ function handlePostSettings(params) {
   if (!params || typeof params !== 'object' || Array.isArray(params)) {
     return { settings: loadSettings(), persisted: true };
   }
-  const hasPatch = 'compressLines' in params || 'autoRefresh' in params || 'showAllQuotas' in params;
+  const hasPatch = 'compressLines' in params || 'autoRefresh' in params || 'showAllQuotas' in params || 'locale' in params;
   if (!hasPatch) {
     return { settings: loadSettings(), persisted: true };
   }

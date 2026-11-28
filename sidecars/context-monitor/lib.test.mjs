@@ -102,6 +102,19 @@ test('parseUsage computes delta, cacheHitRate, cacheDropped, and CHECKPOINT comp
   assert.equal(afterRecovery.totalUsed, 4300);
   assert.equal(afterRecovery.delta, -11100);
   assert.equal(afterRecovery.cacheDropped, false);
+  assert.deepEqual(afterRecovery.history, [
+    { total: 10500, compacted: false },
+    { total: 12600, compacted: false },
+    { total: 15400, compacted: false },
+    { total: 4300, compacted: true }
+  ]);
+  assert.deepEqual(afterRecovery.sessionTotals, {
+    inputTokens: 31000,
+    cachedTokens: 10000,
+    outputTokens: 1800,
+    uncachedTokens: 32800,
+    cacheSavingsRate: 24.4
+  });
 });
 
 test('createTranscriptReader caches unchanged files, reads incrementally across UTF-8 boundaries, and handles truncation', () => {
@@ -216,7 +229,8 @@ test('settings persist atomically to disk, merge partial updates, and recover fr
     assert.deepEqual(initial, {
       compressLines: { ...DEFAULT_SETTINGS.compressLines },
       autoRefresh: true,
-      showAllQuotas: false
+      showAllQuotas: false,
+      locale: 'zh'
     });
 
     // Save partial compress line update
@@ -225,12 +239,14 @@ test('settings persist atomically to disk, merge partial updates, and recover fr
     assert.equal(saved1.settings.compressLines.gemini, 250);
     assert.equal(saved1.settings.compressLines.claude, 100);
     assert.equal(saved1.settings.autoRefresh, true);
+    assert.equal(saved1.settings.locale, 'zh');
 
-    // Save boolean flags while preserving existing compress lines and rejecting invalid values
+    // Save boolean flags and locale while preserving existing compress lines and rejecting invalid values
     const saved2 = saveSettings({
       compressLines: { claude: 80, invalid_high: 99999, '../bad': 120 },
       autoRefresh: false,
-      showAllQuotas: true
+      showAllQuotas: true,
+      locale: 'en'
     }, settingsFile);
     assert.equal(saved2.persisted, true);
     assert.equal(saved2.settings.compressLines.gemini, 250);
@@ -239,10 +255,15 @@ test('settings persist atomically to disk, merge partial updates, and recover fr
     assert.equal(saved2.settings.compressLines['../bad'], undefined);
     assert.equal(saved2.settings.autoRefresh, false);
     assert.equal(saved2.settings.showAllQuotas, true);
+    assert.equal(saved2.settings.locale, 'en');
+
+    // Invalid locale is ignored and preserves existing value
+    const saved3 = saveSettings({ locale: 'fr' }, settingsFile);
+    assert.equal(saved3.settings.locale, 'en');
 
     // Reload from disk matches persisted values
     const reloaded = loadSettings(settingsFile);
-    assert.deepEqual(reloaded, saved2.settings);
+    assert.deepEqual(reloaded, saved3.settings);
 
     // Corrupt file falls back gracefully to defaults
     writeFileSync(settingsFile, '{broken json', 'utf-8');
@@ -279,10 +300,12 @@ test('parseQuotaGroups preserves known pools, includes future groups, and floors
 
   assert.equal(parsed.gemini.weekly.pct, 30);
   assert.equal(parsed.gemini.weekly.refresh, 'Refreshes in 3d 4h');
+  assert.equal(parsed.gemini.weekly.refreshIn, '3d 4h');
   assert.equal(parsed.gemini.fiveHour.pct, 87);
   assert.equal(parsed.claude.weekly.pct, 14);
   assert.equal(parsed.claude.fiveHour.pct, 42);
   assert.equal(parsed.claude.fiveHour.refresh, 'Reset scheduled');
+  assert.equal(parsed.claude.fiveHour.hasResetTime, true);
   assert.equal(parsed.groups.length, 3);
   assert.deepEqual(parsed.groups.map(g => g.id), ['gemini', 'claude', 'group-experimental-compute']);
   assert.equal(parsed.groups[2].weekly.pct, 65);

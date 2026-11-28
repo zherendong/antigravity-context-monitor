@@ -6,6 +6,23 @@ This repository is a personal fork of [**`aegithalosss/antigravity-context-monit
 
 ---
 
+## `1.0.3-fork.2`
+
+### Improvements / 改进清单
+
+- **Chinese / English UI Localization / 中英文界面切换（默认中文）**
+  - Localized the full panel UI (header, metrics pills, breakdown rows, quota pool titles, bucket labels, refresh countdowns, and status messages) to Chinese by default, with a one-click `EN / 中` toggle persisted in `~/.gemini/config/context-monitor-settings.json` (`locale`).
+
+- **Context Trend Sparkline & Session Totals / 上下文走势折线图与本会话累计实耗**
+  - Added a compact SVG sparkline showing the recent 32 turns of context growth (with dashed alert-line reference and amber markers on post-compaction turns).
+  - Surfaced `turnCount` / `compactionCount` pills (`N 轮` / `M×压缩`) and cumulative session uncached burn (`实耗 XXk`, with full input/output/cache breakdown on hover).
+  - Moved the two-line estimation explanation into a compact `?` tooltip and clarified the alert-line label (`提醒线` / `alert`) so it is not mistaken for an official model context window.
+
+- **Sidecar `ANTIGRAVITY_EXECUTABLE_DATA_DIR` Fix / 修复 Sidecar 数据目录定位**
+  - Fixed `getBrainDir()` to walk up past `sidecar_data` when `ANTIGRAVITY_EXECUTABLE_DATA_DIR` points to `<appData>/sidecar_data/<plugin>/<sidecar>/data`, resolving `<appData>/brain` cleanly on macOS, Linux, and Windows.
+
+---
+
 ## `1.0.3-fork.1`
 
 ### Improvements / 改进清单
