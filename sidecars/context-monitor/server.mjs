@@ -124,6 +124,7 @@ function handleStatus(params) {
     totalUsed: parsed?.totalUsed ?? null,
     delta: parsed?.delta ?? null,
     turnCount: parsed?.turnCount ?? 0,
+    userMessageCount: parsed?.userMessageCount ?? 0,
     cacheHitRate: parsed?.cacheHitRate ?? null,
     cacheDropped: parsed?.cacheDropped ?? false,
     compacted: parsed?.compacted ?? false,
@@ -142,7 +143,7 @@ function handlePostSettings(params) {
   if (!params || typeof params !== 'object' || Array.isArray(params)) {
     return { settings: loadSettings(), persisted: true };
   }
-  const hasPatch = 'compressLines' in params || 'autoRefresh' in params || 'showAllQuotas' in params || 'locale' in params;
+  const hasPatch = ['compressLines', 'autoCompactLines', 'autoRefresh', 'showAllQuotas', 'locale'].some(key => key in params);
   if (!hasPatch) {
     return { settings: loadSettings(), persisted: true };
   }

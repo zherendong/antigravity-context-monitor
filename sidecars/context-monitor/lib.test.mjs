@@ -70,6 +70,8 @@ test('parseUsage computes delta, cacheHitRate, cacheDropped, and CHECKPOINT comp
   assert.equal(afterTurn2.cacheHitRate, 83.3);
   assert.equal(afterTurn2.cacheDropped, false);
   assert.equal(afterTurn2.compacted, false);
+  // The only USER_INPUT is a settings-change notice, not a message the user sent
+  assert.equal(afterTurn2.userMessageCount, 0);
 
   // After turn 3: cache dropped from >0 to 0
   const afterTurn3 = parseUsage(lines.join('\n'));
@@ -113,8 +115,50 @@ test('parseUsage computes delta, cacheHitRate, cacheDropped, and CHECKPOINT comp
     cachedTokens: 10000,
     outputTokens: 1800,
     uncachedTokens: 32800,
+    processedTokens: 42800,
+    compactionCalls: 0,
+    compactionTokens: 0,
     cacheSavingsRate: 24.4
   });
+});
+
+test('parseUsage counts user messages and adds CHECKPOINT usage to session totals without changing the context estimate', () => {
+  const settingsNotice = '<USER_SETTINGS_CHANGE>The user changed setting `Model Selection` from None to Gemini 4 Carbon (High).</USER_SETTINGS_CHANGE>';
+  const lines = [
+    JSON.stringify({ type: 'USER_INPUT', content: `${settingsNotice}\nRefactor the parser`, media: [] }),
+    // A settings-only notice is not a user message (it also resets usage, so it comes before the first call here)
+    JSON.stringify({ type: 'USER_INPUT', content: settingsNotice }),
+    JSON.stringify({ type: 'PLANNER_RESPONSE', model: 'gemini-4-carbon-high', input_tokens: 1000, cache_read_tokens: 499000, output_tokens: 2000 }),
+    JSON.stringify({ type: 'USER_INPUT', content: '', media: [{ mime_type: 'image/png' }] }),
+    // Newer hosts log the compaction call's own usage: it reads the whole pre-compaction context
+    JSON.stringify({ type: 'CHECKPOINT', content: 'Summary', input_tokens: 500000, cache_read_tokens: 0, output_tokens: 8000 })
+  ];
+
+  const afterCheckpoint = parseUsage(lines.join('\n'));
+  assert.equal(afterCheckpoint.userMessageCount, 2);
+  assert.equal(afterCheckpoint.turnCount, 1);
+  assert.equal(afterCheckpoint.compacted, true);
+  assert.equal(afterCheckpoint.totalUsed, 502000);
+  assert.deepEqual(afterCheckpoint.sessionTotals, {
+    inputTokens: 501000,
+    cachedTokens: 499000,
+    outputTokens: 10000,
+    uncachedTokens: 511000,
+    processedTokens: 1010000,
+    compactionCalls: 1,
+    compactionTokens: 508000,
+    cacheSavingsRate: 49.9
+  });
+
+  const afterNextCall = parseUsage([
+    ...lines,
+    JSON.stringify({ type: 'PLANNER_RESPONSE', model: 'gemini-4-carbon-high', input_tokens: 20000, cache_read_tokens: 0, output_tokens: 500 })
+  ].join('\n'));
+  assert.equal(afterNextCall.compacted, false);
+  assert.equal(afterNextCall.totalUsed, 20500);
+  assert.equal(afterNextCall.turnCount, 2);
+  assert.equal(afterNextCall.sessionTotals.processedTokens, 1030500);
+  assert.deepEqual(afterNextCall.history.at(-1), { total: 20500, compacted: true });
 });
 
 test('createTranscriptReader caches unchanged files, reads incrementally across UTF-8 boundaries, and handles truncation', () => {
@@ -228,6 +272,7 @@ test('settings persist atomically to disk, merge partial updates, and recover fr
     const initial = loadSettings(settingsFile);
     assert.deepEqual(initial, {
       compressLines: { ...DEFAULT_SETTINGS.compressLines },
+      autoCompactLines: { ...DEFAULT_SETTINGS.autoCompactLines },
       autoRefresh: true,
       showAllQuotas: false,
       locale: 'zh'
@@ -272,6 +317,44 @@ test('settings persist atomically to disk, merge partial updates, and recover fr
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('settings keep per-group auto-compaction lines, allow 0 to turn one off, and drop invalid values', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cm-autolines-'));
+  try {
+    const settingsFile = join(dir, 'context-monitor-settings.json');
+    assert.deepEqual(loadSettings(settingsFile).autoCompactLines, { gemini: 500 });
+
+    const saved1 = saveSettings({
+      autoCompactLines: { Gemini: 480, claude: 0, negative: -5, '../x': 300, huge: 99999, flag: true }
+    }, settingsFile);
+    assert.deepEqual(saved1.settings.autoCompactLines, { gemini: 480, claude: 0 });
+
+    // A later partial update of other keys keeps the auto-compaction lines
+    const saved2 = saveSettings({ compressLines: { gemini: 250 } }, settingsFile);
+    assert.deepEqual(saved2.settings.autoCompactLines, { gemini: 480, claude: 0 });
+
+    // Compress lines reject 0 and non-numeric values, and accept numeric strings
+    const saved3 = saveSettings({ compressLines: { gemini: 0, default: true, claude: '120' } }, settingsFile);
+    assert.equal(saved3.settings.compressLines.gemini, 250);
+    assert.equal(saved3.settings.compressLines.default, 100);
+    assert.equal(saved3.settings.compressLines.claude, 120);
+
+    assert.deepEqual(loadSettings(settingsFile), saved3.settings);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('index.html line defaults mirror DEFAULT_SETTINGS', () => {
+  const html = readFileSync(join(__dirname, 'index.html'), 'utf-8');
+  const literal = name => {
+    const match = html.match(new RegExp(`const ${name} = (\\{[^}]*\\});`));
+    assert.ok(match, `Expected ${name} in index.html`);
+    return new Function(`return ${match[1]}`)();
+  };
+  assert.deepEqual(literal('GROUP_DEFAULT_LINE_K'), { ...DEFAULT_SETTINGS.compressLines });
+  assert.deepEqual(literal('GROUP_DEFAULT_AUTO_LINE_K'), { ...DEFAULT_SETTINGS.autoCompactLines });
 });
 
 test('parseQuotaGroups preserves known pools, includes future groups, and floors floating-point percentages cleanly', () => {

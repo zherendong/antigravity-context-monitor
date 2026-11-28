@@ -21,6 +21,9 @@ export const MIN_COMPRESS_LINE_K = 1;
 export const MAX_COMPRESS_LINE_K = 5000;
 export const DEFAULT_SETTINGS = Object.freeze({
   compressLines: Object.freeze({ claude: 100, gemini: 300, default: 100 }),
+  // Where Antigravity was observed to auto-compact, in k tokens per model group (0 = no reference line).
+  // Gemini 4 conversations compacted at 494k–564k in local logs; no stable point was observed for Claude.
+  autoCompactLines: Object.freeze({ gemini: 500 }),
   autoRefresh: true,
   showAllQuotas: false,
   locale: 'zh'
@@ -101,6 +104,19 @@ export function validCount(value) {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0;
 }
 
+// A USER_INPUT that only carries a <USER_SETTINGS_CHANGE> notice is not a message the user sent.
+export function isUserMessage(event) {
+  const text = typeof event?.content === 'string'
+    ? event.content.replace(/<USER_SETTINGS_CHANGE>[\s\S]*?<\/USER_SETTINGS_CHANGE>/g, '').trim()
+    : '';
+  return text.length > 0 || (Array.isArray(event?.media) && event.media.length > 0);
+}
+
+function tokenFields(event) {
+  const fields = [event.input_tokens, event.cache_read_tokens, event.output_tokens];
+  return fields.every(validCount) ? fields : null;
+}
+
 // "Claude Opus 5.5 (Medium)" -> "claude-opus-5-5-medium", only used to compare with the response model id.
 export function toModelId(name) {
   return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
@@ -126,6 +142,7 @@ export function createParserState() {
     lastValidTotal: null,
     delta: null,
     turnCount: 0,
+    userMessageCount: 0,
     hadCacheBefore: false,
     cacheDropped: false,
     awaiting: false,
@@ -133,7 +150,7 @@ export function createParserState() {
     compactionCount: 0,
     pendingCompactionMark: false,
     history: [],
-    cumulative: { inputTokens: 0, cachedTokens: 0, outputTokens: 0 }
+    cumulative: { inputTokens: 0, cachedTokens: 0, outputTokens: 0, compactionCalls: 0, compactionTokens: 0 }
   };
 }
 
@@ -156,8 +173,11 @@ export function feedTranscriptLine(state, line) {
   }
   if (!event || typeof event !== 'object') return;
 
-  if (event.type === 'USER_INPUT' && typeof event.content === 'string') {
-    const setting = modelFromSettings(event.content);
+  if (event.type === 'USER_INPUT') {
+    if (isUserMessage(event)) {
+      state.userMessageCount += 1;
+    }
+    const setting = typeof event.content === 'string' ? modelFromSettings(event.content) : null;
     if (setting) {
       state.settingName = setting;
       state.responseModel = null;
@@ -170,14 +190,24 @@ export function feedTranscriptLine(state, line) {
     state.pendingCompactionMark = true;
     state.hadCacheBefore = false;
     state.cacheDropped = false;
+    // Newer hosts log the compaction call's own usage. It reads the whole pre-compaction context, so it counts
+    // toward the session total, but it says nothing about the context size after compaction.
+    const fields = tokenFields(event);
+    if (fields) {
+      state.cumulative.inputTokens += fields[0];
+      state.cumulative.cachedTokens += fields[1];
+      state.cumulative.outputTokens += fields[2];
+      state.cumulative.compactionCalls += 1;
+      state.cumulative.compactionTokens += fields[0] + fields[1] + fields[2];
+    }
   } else if (event.type === 'PLANNER_RESPONSE') {
     // Older hosts have no model field; then the setting name is kept as before.
     if (typeof event.model === 'string' && event.model.trim()) {
       state.responseModel = event.model.trim();
     }
-    const fields = [event.input_tokens, event.cache_read_tokens, event.output_tokens];
+    const fields = tokenFields(event);
     // All three fields are required; malformed or absent counts are unknown, never zero.
-    if (fields.every(validCount)) {
+    if (fields) {
       const nextUsage = { inputTokens: fields[0], cachedTokens: fields[1], outputTokens: fields[2] };
       const nextTotal = nextUsage.inputTokens + nextUsage.cachedTokens + nextUsage.outputTokens;
       state.delta = state.lastValidTotal === null ? null : nextTotal - state.lastValidTotal;
@@ -219,11 +249,15 @@ export function finalizeParserState(state) {
     : null;
   const cum = state.cumulative;
   const cumPromptTokens = cum.inputTokens + cum.cachedTokens;
-  const sessionTotals = state.turnCount > 0 ? {
+  // Every call re-reads the whole context, so cache reads dominate processedTokens in long sessions.
+  const sessionTotals = state.turnCount > 0 || cum.compactionCalls > 0 ? {
     inputTokens: cum.inputTokens,
     cachedTokens: cum.cachedTokens,
     outputTokens: cum.outputTokens,
     uncachedTokens: cum.inputTokens + cum.outputTokens,
+    processedTokens: cumPromptTokens + cum.outputTokens,
+    compactionCalls: cum.compactionCalls,
+    compactionTokens: cum.compactionTokens,
     cacheSavingsRate: cumPromptTokens > 0 ? Number(((cum.cachedTokens / cumPromptTokens) * 100).toFixed(1)) : null
   } : null;
 
@@ -234,6 +268,7 @@ export function finalizeParserState(state) {
     totalUsed,
     delta: usage ? state.delta : null,
     turnCount: state.turnCount,
+    userMessageCount: state.userMessageCount,
     cacheHitRate,
     cacheDropped: usage ? state.cacheDropped : false,
     awaiting: state.awaiting,
@@ -362,25 +397,32 @@ export function isValidLineK(value) {
   return typeof value === 'number' && Number.isFinite(value) && value >= MIN_COMPRESS_LINE_K && value <= MAX_COMPRESS_LINE_K;
 }
 
-export function sanitizeSettings(raw, base = DEFAULT_SETTINGS) {
-  const baseLines = base?.compressLines && typeof base.compressLines === 'object'
-    ? { ...DEFAULT_SETTINGS.compressLines, ...base.compressLines }
-    : { ...DEFAULT_SETTINGS.compressLines };
-  const compressLines = { ...baseLines };
-
-  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
-    const rawLines = raw.compressLines;
-    if (rawLines && typeof rawLines === 'object' && !Array.isArray(rawLines)) {
-      for (const [key, val] of Object.entries(rawLines)) {
-        if (!/^[a-z0-9_-]{1,32}$/i.test(key)) continue;
-        const normalizedKey = key.toLowerCase();
-        const rounded = Math.round(Number(val));
-        if (isValidLineK(rounded)) {
-          compressLines[normalizedKey] = rounded;
-        }
-      }
+// Merges a { group: kTokens } map onto validated base values; invalid keys and values are dropped.
+function sanitizeLineMap(rawLines, defaults, baseLines, { allowZero = false } = {}) {
+  const lines = baseLines && typeof baseLines === 'object' && !Array.isArray(baseLines)
+    ? { ...defaults, ...baseLines }
+    : { ...defaults };
+  if (!rawLines || typeof rawLines !== 'object' || Array.isArray(rawLines)) return lines;
+  for (const [key, val] of Object.entries(rawLines)) {
+    if (!/^[a-z0-9_-]{1,32}$/i.test(key)) continue;
+    const num = typeof val === 'number' ? val : (typeof val === 'string' && val.trim() ? Number(val) : NaN);
+    const rounded = Math.round(num);
+    if (isValidLineK(rounded) || (allowZero && rounded === 0)) {
+      lines[key.toLowerCase()] = rounded;
     }
   }
+  return lines;
+}
+
+export function sanitizeSettings(raw, base = DEFAULT_SETTINGS) {
+  const rawObject = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : null;
+  const compressLines = sanitizeLineMap(rawObject?.compressLines, DEFAULT_SETTINGS.compressLines, base?.compressLines);
+  const autoCompactLines = sanitizeLineMap(
+    rawObject?.autoCompactLines,
+    DEFAULT_SETTINGS.autoCompactLines,
+    base?.autoCompactLines,
+    { allowZero: true }
+  );
 
   const autoRefresh = typeof raw?.autoRefresh === 'boolean'
     ? raw.autoRefresh
@@ -393,7 +435,7 @@ export function sanitizeSettings(raw, base = DEFAULT_SETTINGS) {
     ? raw.locale
     : (validLocale(base?.locale) ? base.locale : DEFAULT_SETTINGS.locale);
 
-  return { compressLines, autoRefresh, showAllQuotas, locale };
+  return { compressLines, autoCompactLines, autoRefresh, showAllQuotas, locale };
 }
 
 export function parseBucket(b) {

@@ -6,6 +6,38 @@ This repository is a personal fork of [**`aegithalosss/antigravity-context-monit
 
 ---
 
+## `1.0.3-fork.3`
+
+### Improvements / 改进清单
+
+- **Auto-Compaction Reference Line / 自动压缩参考线**
+  - Adds a red reference for where Antigravity auto-compacts: a dashed line on the sparkline, a red tick on the progress bar, and a `距自动压缩` / `已过自动压缩点` row with a `下一次调用前大概率会自动压缩` hint once the context is past it.
+  - The point comes from local transcripts, not official documentation: Gemini 4 conversations were compacted at 494k–564k context, and the next call restarted at 9k–35k. The default is `500`k for the Gemini group and off for other groups (Claude conversations reached 580k without compaction). Change it per model group under `autoCompactLines` in `~/.gemini/config/context-monitor-settings.json` (k tokens; `0` turns a group's line off).
+
+- **Session Total Counts Every Token Read / 累计处理量**
+  - Replaces `实耗` (uncached input + output, which roughly equals the current context while caching works) with `累计处理`: input + cache read + output across all model calls. Every call re-reads the whole context, so cache reads dominate this number in long sessions.
+  - On newer hosts, `CHECKPOINT` entries carry `input_tokens` / `cache_read_tokens` / `output_tokens` for the compaction call itself. These now count toward the session total (listed separately in the tooltip); the context estimate still waits for the next reply.
+
+- **Messages vs. Model Calls / 区分用户消息与模型调用**
+  - The pill reads `N 条消息 · M 次调用` instead of `M 轮`: each `PLANNER_RESPONSE` is one model call, and the agent makes many calls per user message. The sparkline x-axis and the delta pill (`较上次`) use the same wording. A `USER_INPUT` that only carries a `<USER_SETTINGS_CHANGE>` notice is not counted as a message.
+
+- **Consistent Percentages and Bar Scale / 百分比与进度条口径统一**
+  - Breakdown percentages are each part's share of the current context, matching the segment proportions; the header and the `距提醒线` row still compare against the alert line.
+  - The bar uses one scale for the segments and both reference ticks (amber = alert line, red = auto-compaction point), so the overage past either line stays visible. Sparkline y-axis labels sit at `0`, the two reference lines, and the top of the scale.
+
+- **Other Quota Pools Summary / 其他配额池摘要**
+  - While collapsed, the `其他配额池` button shows each pool's weekly and 5-hour remaining percentages, so an alternative pool is visible when the current one runs out.
+
+- **UI/UX Refinements / 交互与视觉细节打磨**
+  - Added interactive hover scrubbing on the sparkline (vertical crosshair + per-call token and delta readout).
+  - Matched the `距提醒线` / `距自动压缩` legend icons to the amber and red vertical ticks on the progress bar.
+  - Decluttered the top header by moving the dark-themed `?` help popover and `EN / 中` toggle to a compact card footer.
+
+- **Fix: Alert Line Group for Argon Models / 修复 Argon 模型的提醒线分组**
+  - The alert line and the auto-compaction line are keyed by the model family the sidecar reports (`gemini` / `claude`) instead of the quota pool. Before, a separate Argon quota pool would have moved Argon models off the shared Gemini line (`300`k) to an `argon` key with no default (`100`k).
+
+---
+
 ## `1.0.3-fork.2`
 
 ### Improvements / 改进清单

@@ -66,6 +66,10 @@
     .text-red-500 { color: #ef4444; }
 
     /* Progress bar */
+    .progress-bar-outer {
+      position: relative;
+      margin-bottom: 10px;
+    }
     .progress-bar-wrap {
       width: 100%;
       height: 6px;
@@ -73,9 +77,22 @@
       border-radius: 9999px;
       overflow: hidden;
       display: flex;
-      margin-bottom: 10px;
       transition: box-shadow 200ms ease;
     }
+    .bar-tick {
+      display: none;
+      position: absolute;
+      top: -3px;
+      bottom: -3px;
+      width: 2px;
+      margin-left: -1px;
+      border-radius: 1px;
+      box-shadow: 0 0 0 1px #18181b;
+      pointer-events: none;
+      transition: left 300ms ease;
+    }
+    .tick-line { background-color: #fbbf24; }
+    .tick-auto { background-color: #f87171; }
     .progress-bar-wrap.warn-line {
       box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.55);
     }
@@ -107,16 +124,19 @@
       gap: 6px;
     }
     .sparkline-yaxis {
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      align-items: flex-end;
+      position: relative;
       min-width: 34px;
       height: 54px;
       font-size: 9px;
       line-height: 1;
       color: #71717a;
       flex-shrink: 0;
+    }
+    .spark-ylabel {
+      position: absolute;
+      right: 0;
+      transform: translateY(-50%);
+      white-space: nowrap;
     }
     .sparkline-chart-col {
       flex: 1;
@@ -127,14 +147,24 @@
       width: 100%;
       height: 54px;
       overflow: visible;
+      cursor: crosshair;
     }
     .sparkline-xaxis {
       display: flex;
       justify-content: space-between;
+      align-items: center;
+      gap: 6px;
       margin-top: 3px;
       font-size: 9px;
-      line-height: 1;
+      line-height: 1.1;
       color: #52525b;
+    }
+    .spark-hover {
+      color: #e4e4e7;
+      text-align: center;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
     /* Header buttons & pills */
@@ -190,6 +220,21 @@
       border-color: #3f3f46;
       color: #d4d4d8;
     }
+    .help-wrap {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      cursor: help;
+      color: #71717a;
+      font-size: 10px;
+      line-height: 14px;
+      outline: none;
+    }
+    .help-wrap:hover,
+    .help-wrap:focus-within {
+      color: #d4d4d8;
+    }
     .help-tip {
       display: inline-flex;
       align-items: center;
@@ -198,15 +243,63 @@
       height: 14px;
       border-radius: 9999px;
       border: 1px solid #3f3f46;
-      color: #71717a;
+      color: inherit;
       font-size: 9px;
       line-height: 1;
-      cursor: help;
       transition: all 150ms ease;
     }
-    .help-tip:hover {
+    .help-wrap:hover .help-tip,
+    .help-wrap:focus-within .help-tip {
       border-color: #71717a;
       color: #e4e4e7;
+    }
+    .help-popover {
+      display: none;
+      position: absolute;
+      left: 0;
+      bottom: calc(100% + 8px);
+      width: 248px;
+      max-width: calc(100vw - 48px);
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: #121215;
+      border: 1px solid #3f3f46;
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.55);
+      color: #d4d4d8;
+      font-size: 10px;
+      line-height: 1.5;
+      white-space: pre-line;
+      z-index: 20;
+      pointer-events: none;
+    }
+    .help-wrap:hover .help-popover,
+    .help-wrap:focus-within .help-popover {
+      display: block;
+    }
+    .legend-tick {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 8px;
+      height: 10px;
+      flex-shrink: 0;
+    }
+    .legend-tick::after {
+      content: '';
+      display: block;
+      width: 2px;
+      height: 10px;
+      border-radius: 1px;
+    }
+    .legend-tick-line::after { background-color: #fbbf24; }
+    .legend-tick-auto::after { background-color: #f87171; }
+    .card-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-top: 12px;
+      padding-top: 8px;
+      border-top: 1px solid rgba(39, 39, 42, 0.7);
     }
     .metrics-row {
       display: flex;
@@ -311,6 +404,16 @@
       border-color: #3f3f46;
       color: #e4e4e7;
     }
+    .other-quotas-summary {
+      flex: 1;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 2px 10px;
+      margin: 0 8px;
+      font-size: 10px;
+      text-align: right;
+    }
     .other-quotas-list {
       margin-top: 8px;
       display: flex;
@@ -399,7 +502,6 @@
     <div class="flex items-center justify-between text-xs text-zinc-400 font-medium" style="margin-bottom: 8px; gap: 6px; flex-wrap: wrap;">
       <div class="flex items-center gap-1 text-zinc-300">
         <span id="hdr-context" class="font-medium">上下文</span>
-        <span id="help-estimate" class="help-tip" title="">?</span>
         <button id="btn-refresh" onclick="triggerRefresh()" title="立即刷新" class="btn-refresh" type="button">
           <svg id="refresh-icon" class="refresh-icon" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 12a7 7 0 1 1-2-5m0-4v4h-4" />
@@ -409,7 +511,6 @@
           <span class="live-dot"></span>
           <span id="live-label">实时</span>
         </button>
-        <button id="btn-locale" onclick="toggleLocale()" title="Switch language / 切换中英文" class="btn-pill num" type="button">EN</button>
       </div>
       <span id="header-capacity" class="num text-11 text-zinc-500">--</span>
       <span id="line-wrap" class="num text-11 text-zinc-500" style="display:none; align-items:center; gap:4px;" title="">
@@ -437,25 +538,26 @@
       </div>
     </div>
 
-    <!-- Multi-color Segmented Progress Bar -->
-    <div id="progress-bar-wrap" class="progress-bar-wrap">
-      <div id="bar-cached" style="width: 0%;" class="bar-seg bg-purple" title="缓存读取"></div>
-      <div id="bar-input" style="width: 0%;" class="bar-seg bg-blue" title="新增输入"></div>
-      <div id="bar-output" style="width: 0%;" class="bar-seg bg-orange" title="上次输出"></div>
+    <!-- Multi-color Segmented Progress Bar; ticks mark the alert line and the auto-compaction point on the same scale -->
+    <div id="progress-bar-outer" class="progress-bar-outer">
+      <div id="progress-bar-wrap" class="progress-bar-wrap">
+        <div id="bar-cached" style="width: 0%;" class="bar-seg bg-purple" title="缓存读取"></div>
+        <div id="bar-input" style="width: 0%;" class="bar-seg bg-blue" title="新增输入"></div>
+        <div id="bar-output" style="width: 0%;" class="bar-seg bg-orange" title="上次输出"></div>
+      </div>
+      <span id="bar-tick-line" class="bar-tick tick-line"></span>
+      <span id="bar-tick-auto" class="bar-tick tick-auto"></span>
     </div>
 
-    <!-- Context Growth Sparkline (shown once 2+ turns are recorded) -->
+    <!-- Context Growth Sparkline (shown once 2+ calls are recorded) -->
     <div id="sparkline-wrap" class="sparkline-wrap num">
       <div class="sparkline-body">
-        <div class="sparkline-yaxis">
-          <span id="spark-y-top">--</span>
-          <span id="spark-y-mid">--</span>
-          <span id="spark-y-bot">0</span>
-        </div>
+        <div id="spark-yaxis" class="sparkline-yaxis"></div>
         <div class="sparkline-chart-col">
           <svg id="sparkline-svg" class="sparkline-svg" viewBox="0 0 300 54"></svg>
           <div class="sparkline-xaxis">
             <span id="spark-x-start">--</span>
+            <span id="spark-hover" class="spark-hover"></span>
             <span id="spark-x-end">--</span>
           </div>
         </div>
@@ -499,12 +601,28 @@
 
       <div class="flex items-center justify-between row-free-space" style="padding: 6px 0 2px 0;">
         <div class="flex items-center gap-2">
-          <span id="dot-free" class="color-dot-free"></span>
+          <span id="dot-free" class="legend-tick legend-tick-line"></span>
           <span id="lbl-free" class="text-zinc-500">距提醒线</span>
         </div>
         <div class="num text-right space-x">
           <span id="val-free" class="text-zinc-500">--</span>
           <span id="pct-free" class="font-semibold text-zinc-400 w-fixed-pct">--%</span>
+        </div>
+      </div>
+
+      <!-- Distance to Antigravity's observed auto-compaction point (hidden when the model group has none) -->
+      <div id="row-auto" class="flex justify-between" style="display: none; align-items: flex-start; padding: 2px 0;">
+        <div class="flex gap-2" style="align-items: flex-start;">
+          <span id="dot-auto" class="legend-tick legend-tick-auto" style="margin-top: 3px;"></span>
+          <div>
+            <span id="lbl-auto" class="text-zinc-500">距自动压缩</span>
+            <span id="lbl-auto-value" class="num text-11 text-zinc-500"></span>
+            <div id="auto-hint" class="text-10 text-red-400" style="display: none; margin-top: 1px;"></div>
+          </div>
+        </div>
+        <div class="num text-right space-x">
+          <span id="val-auto" class="text-zinc-500">--</span>
+          <span id="pct-auto" class="font-semibold text-zinc-400 w-fixed-pct">--%</span>
         </div>
       </div>
     </div>
@@ -555,10 +673,21 @@
       <div id="other-quotas-wrap" class="other-quotas-wrap" style="display:none;">
         <button id="btn-other-quotas" onclick="toggleOtherQuotas()" class="btn-other-quotas" type="button">
           <span id="other-quotas-label">其他配额池</span>
+          <span id="other-quotas-summary" class="other-quotas-summary"></span>
           <span id="other-quotas-caret" class="num">▸</span>
         </button>
         <div id="other-quotas-list" class="other-quotas-list" style="display:none;"></div>
       </div>
+    </div>
+
+    <!-- Compact Footer: Help Popover & Language Toggle -->
+    <div class="card-footer">
+      <div id="help-estimate" class="help-wrap" tabindex="0">
+        <span class="help-tip">?</span>
+        <span id="help-label">口径说明</span>
+        <div id="help-popover" class="help-popover"></div>
+      </div>
+      <button id="btn-locale" onclick="toggleLocale()" title="Switch language / 切换中英文" class="btn-pill num" type="button">EN</button>
     </div>
 
   </div>
@@ -588,7 +717,7 @@ const SETTINGS_SYNC_TTL_MS = 15000;
 const I18N = {
   zh: {
     context: '上下文',
-    estimateHelp: '估算值 = 最近一次调用的 新增输入 + 缓存读取 + 上次输出。\n百分比相对于你自定义的压缩提醒线（非官方模型上下文上限）。',
+    estimateHelp: '估算值 = 最近一次模型调用的 新增输入 + 缓存读取 + 上次输出，也就是下一次调用要读的上下文。\n标题里的百分比相对于你自定义的提醒线；明细里的百分比是各部分占当前上下文的比例。\n进度条上的黄色刻度是提醒线，红色刻度是自动压缩点。',
     refreshTitle: '立即刷新',
     liveTitle: '切换面板可见时的实时自动刷新',
     live: '实时',
@@ -603,19 +732,35 @@ const I18N = {
     output: '上次输出',
     untilLine: '距提醒线',
     overLine: '超出提醒线',
+    untilAuto: '距自动压缩',
+    overAuto: '已过自动压缩点',
+    autoHint: '下一次调用前大概率会自动压缩',
+    autoTitle: k => `自动压缩点 ≈${k}k：根据本机日志观察到的 Antigravity 自动压缩位置，不是官方数字。\n可在 ~/.gemini/config/context-monitor-settings.json 的 autoCompactLines 里按模型组修改，设为 0 即关闭。`,
+    barTitle: (lineK, autoK) => `刻度：黄色 = 提醒线 ${lineK}k` + (autoK > 0 ? `，红色 = 自动压缩点 ≈${autoK}k` : ''),
     unknownModel: '未知模型',
     tokensSuffix: 'tokens',
     exactTitle: total => `精确估算：${total}（新增输入 + 缓存读取 + 上次输出）`,
-    deltaLabel: s => `${s} 较上轮`,
-    deltaTitle: d => `较上一轮上下文变化：${d > 0 ? '+' : ''}${d} tokens`,
+    deltaLabel: s => `${s} 较上次`,
+    deltaTitle: d => `较上一次模型调用的上下文变化：${d > 0 ? '+' : ''}${d} tokens`,
     cacheLabel: (pct, dropped) => dropped ? `${pct}% 缓存 · 未命中` : `${pct}% 缓存`,
     cacheTitle: pct => `提示词缓存命中率：${pct}%（缓存读取 / (新增输入 + 缓存读取)）`,
-    turnsLabel: (turns, comps) => comps > 0 ? `${turns} 轮 · ${comps}×压缩` : `${turns} 轮`,
-    turnsTitle: (turns, comps) => `本会话已完成 ${turns} 次模型调用` + (comps > 0 ? `，触发 ${comps} 次压缩` : ''),
-    sessionLabel: uncached => `实耗 ${uncached}`,
-    sessionTitle: st => `本会话累计消耗（不含缓存）：${st.uncachedTokens.toLocaleString()} tokens\n新增输入 ${st.inputTokens.toLocaleString()} · 输出 ${st.outputTokens.toLocaleString()} · 缓存读取 ${st.cachedTokens.toLocaleString()}` + (st.cacheSavingsRate != null ? `\n累计缓存命中率 ${st.cacheSavingsRate.toFixed(1)}%` : ''),
-    sparklineTitle: (pts, minV, maxV, lineK) => `最近 ${pts} 轮上下文走势 · 范围 ${minV} ~ ${maxV} · 提醒线 ${lineK}k（橙点表示压缩后首轮）`,
-    sparkTurn: n => `第 ${n} 轮`,
+    turnsLabel: (calls, comps, msgs) => [
+      msgs > 0 ? `${msgs} 条消息` : null,
+      `${calls} 次调用`,
+      comps > 0 ? `${comps} 次压缩` : null
+    ].filter(Boolean).join(' · '),
+    turnsTitle: (calls, comps, msgs) => (msgs > 0 ? `本会话你发了 ${msgs} 条消息，` : '本会话') +
+      `共 ${calls} 次模型调用（agent 每执行一步都会调用一次模型）` + (comps > 0 ? `，自动压缩 ${comps} 次` : ''),
+    sessionLabel: processed => `累计处理 ${processed}`,
+    sessionTitle: st => `本会话累计处理 ${st.processedTokens.toLocaleString()} tokens（每次调用都会重读整个上下文）\n` +
+      `缓存读取 ${st.cachedTokens.toLocaleString()} · 新增输入 ${st.inputTokens.toLocaleString()} · 输出 ${st.outputTokens.toLocaleString()}` +
+      (st.compactionCalls > 0 ? `\n其中 ${st.compactionCalls} 次压缩调用 ${st.compactionTokens.toLocaleString()}` : '') +
+      (st.cacheSavingsRate != null ? `\n累计缓存命中率 ${st.cacheSavingsRate.toFixed(1)}%` : ''),
+    sparklineTitle: (pts, minV, maxV, lineK, autoK) => `最近 ${pts} 次调用的上下文走势 · 范围 ${minV} ~ ${maxV} · 提醒线 ${lineK}k` +
+      (autoK > 0 ? ` · 自动压缩点 ≈${autoK}k` : '') + '（橙点表示压缩后的第一次调用）',
+    sparkTurn: n => `第 ${n} 次调用`,
+    sparkHover: (n, val, delta, compacted) => `第 ${n} 次 · ${val}` + (delta ? ` (${delta})` : '') + (compacted ? ' · 压缩后' : ''),
+    helpLabel: '口径说明',
     status: {
       unbound: '等待绑定会话...',
       invalid_id: '无效的会话 ID',
@@ -638,7 +783,7 @@ const I18N = {
   },
   en: {
     context: 'Context',
-    estimateHelp: 'Estimate = Input + Cache Read + Last Output from the latest call.\nPercent is relative to your own alert line (not an official context window limit).',
+    estimateHelp: 'Estimate = Input + Cache Read + Last Output of the latest model call, i.e. the context the next call will read.\nThe header percent is relative to your own alert line; breakdown percents are each part\'s share of the current context.\nOn the bar, the amber tick is the alert line and the red tick is the auto-compaction point.',
     refreshTitle: 'Refresh now',
     liveTitle: 'Toggle live auto-refresh while panel is visible',
     live: 'Live',
@@ -653,19 +798,36 @@ const I18N = {
     output: 'Last Output',
     untilLine: 'Until alert line',
     overLine: 'Over alert line',
+    untilAuto: 'Until auto-compact',
+    overAuto: 'Past auto-compact point',
+    autoHint: 'Likely to auto-compact before the next call',
+    autoTitle: k => `Auto-compaction point ≈${k}k: where Antigravity was observed to auto-compact in local logs, not an official number.\nChange it per model group under autoCompactLines in ~/.gemini/config/context-monitor-settings.json; 0 turns it off.`,
+    barTitle: (lineK, autoK) => `Ticks: amber = alert line ${lineK}k` + (autoK > 0 ? `, red = auto-compaction point ≈${autoK}k` : ''),
     unknownModel: 'Unknown model',
     tokensSuffix: 'tokens',
     exactTitle: total => `Exact estimate: ${total} (Input + Cache Read + Last Output)`,
     deltaLabel: s => `${s} vs prev`,
-    deltaTitle: d => `Context change vs previous reply: ${d > 0 ? '+' : ''}${d} tokens`,
+    deltaTitle: d => `Context change vs the previous model call: ${d > 0 ? '+' : ''}${d} tokens`,
     cacheLabel: (pct, dropped) => dropped ? `${pct}% cache · miss` : `${pct}% cache`,
     cacheTitle: pct => `Prompt cache hit rate: ${pct}% (Cache Read / (Input + Cache Read))`,
-    turnsLabel: (turns, comps) => comps > 0 ? `${turns} turns · ${comps}× cmp` : `${turns} turns`,
-    turnsTitle: (turns, comps) => `${turns} model calls in this session` + (comps > 0 ? `, ${comps} compaction(s)` : ''),
-    sessionLabel: uncached => `${uncached} burned`,
-    sessionTitle: st => `Session cumulative uncached: ${st.uncachedTokens.toLocaleString()} tokens\nInput ${st.inputTokens.toLocaleString()} · Output ${st.outputTokens.toLocaleString()} · Cache Read ${st.cachedTokens.toLocaleString()}` + (st.cacheSavingsRate != null ? `\nCumulative cache rate ${st.cacheSavingsRate.toFixed(1)}%` : ''),
-    sparklineTitle: (pts, minV, maxV, lineK) => `Last ${pts} turns trend · range ${minV} – ${maxV} · alert ${lineK}k (amber dot = post-compaction)`,
-    sparkTurn: n => `T${n}`,
+    turnsLabel: (calls, comps, msgs) => [
+      msgs > 0 ? plural(msgs, 'message', 'messages') : null,
+      plural(calls, 'call', 'calls'),
+      comps > 0 ? plural(comps, 'compaction', 'compactions') : null
+    ].filter(Boolean).join(' · '),
+    turnsTitle: (calls, comps, msgs) => (msgs > 0 ? `You sent ${plural(msgs, 'message', 'messages')}; ` : '') +
+      `${plural(calls, 'model call', 'model calls')} in this session (the agent calls the model once per step)` +
+      (comps > 0 ? `, ${plural(comps, 'auto-compaction', 'auto-compactions')}` : ''),
+    sessionLabel: processed => `${processed} processed`,
+    sessionTitle: st => `Session total processed: ${st.processedTokens.toLocaleString()} tokens (every call re-reads the whole context)\n` +
+      `Cache Read ${st.cachedTokens.toLocaleString()} · Input ${st.inputTokens.toLocaleString()} · Output ${st.outputTokens.toLocaleString()}` +
+      (st.compactionCalls > 0 ? `\nIncludes ${plural(st.compactionCalls, 'compaction call', 'compaction calls')}: ${st.compactionTokens.toLocaleString()}` : '') +
+      (st.cacheSavingsRate != null ? `\nCumulative cache rate ${st.cacheSavingsRate.toFixed(1)}%` : ''),
+    sparklineTitle: (pts, minV, maxV, lineK, autoK) => `Last ${pts} calls trend · range ${minV} – ${maxV} · alert ${lineK}k` +
+      (autoK > 0 ? ` · auto-compact ≈${autoK}k` : '') + ' (amber dot = first call after compaction)',
+    sparkTurn: n => `call ${n}`,
+    sparkHover: (n, val, delta, compacted) => `#${n} · ${val}` + (delta ? ` (${delta})` : '') + (compacted ? ' · compacted' : ''),
+    helpLabel: 'About',
     status: {
       unbound: 'Waiting for session binding...',
       invalid_id: 'Invalid session ID',
@@ -687,6 +849,10 @@ const I18N = {
     refreshesIn: dur => `Refreshes in ${dur}`
   }
 };
+
+function plural(n, one, many) {
+  return `${n} ${n === 1 ? one : many}`;
+}
 
 const t = () => I18N[currentLocale] || I18N.zh;
 const $ = id => document.getElementById(id);
@@ -745,7 +911,8 @@ function localizeGroupTitle(group, fallbackTitle) {
 function applyStaticLocale() {
   const dict = t();
   $('hdr-context').textContent = dict.context;
-  $('help-estimate').title = dict.estimateHelp;
+  $('help-label').textContent = dict.helpLabel;
+  $('help-popover').textContent = dict.estimateHelp;
   $('btn-refresh').title = dict.refreshTitle;
   $('btn-live').title = dict.liveTitle;
   $('btn-locale').textContent = dict.localeBtn;
@@ -785,13 +952,12 @@ function resolveClientConversationId() {
 }
 
 const keyOf = binding => binding.status === 'valid' ? `valid:${binding.id}` : `state:${binding.status}`;
-// Relaxed quota group matcher: handles prefixed IDs like "models/gemini-4-neon-xhigh" and "anthropic/claude-opus-5-5".
-function groupOf(model) {
-  if (typeof model !== 'string' || !model.trim()) return null;
-  if (/\bargon\b/i.test(model) && quotaCache.argon) return 'argon';
-  if (/(?:^|[^a-z0-9])(gemini|orchestrator|argon|carbon|neon|hydrogen)(?:[^a-z0-9]|$)/i.test(model)) return 'gemini';
-  if (/(?:^|[^a-z0-9])(claude|gpt|sonnet|opus|haiku)(?:[^a-z0-9]|$)/i.test(model)) return 'claude';
-  return null;
+// The server classifies the model family ('gemini' | 'claude' | null) in lib.mjs matchQuotaGroup().
+// Argon models use a dedicated quota pool only when the host reports one.
+function quotaGroupOf(data) {
+  const family = data?.modelGroup || null;
+  if (family === 'gemini' && /\bargon\b/i.test(data?.modelName || '') && quotaCache.argon) return 'argon';
+  return family;
 }
 
 function messageFor(status) {
@@ -801,11 +967,15 @@ function messageFor(status) {
 // Temporary compress line (in k tokens), user-editable and persisted to local JSON settings file
 // (with localStorage & in-memory fallback). Not an official limit.
 const GROUP_DEFAULT_LINE_K = { claude: 100, gemini: 300, default: 100 };
+// Observed auto-compaction points (k tokens); mirrors DEFAULT_SETTINGS.autoCompactLines in lib.mjs until settings load.
+const GROUP_DEFAULT_AUTO_LINE_K = { gemini: 500 };
 const memLineK = Object.create(null);
+let autoLineK = null; // { group: k } from server settings; null until loaded
 let serverSettingsLoaded = false;
-// Compress line is shared per quota group: changing it in one Gemini window syncs across all windows.
-const lineGroupOf = model => groupOf(model) || 'default';
-const lineStoreKey = model => `compressLineK:group:${lineGroupOf(model)}`;
+// Both lines are keyed by model family, never by quota pool, so a separate Argon pool cannot move an Argon model
+// off the shared Gemini line. Changing the line in one Gemini window syncs across all windows.
+const lineGroupOf = data => (typeof data?.modelGroup === 'string' && data.modelGroup) || 'default';
+const lineStoreKey = group => `compressLineK:group:${group}`;
 const validLineK = v => Number.isFinite(v) && v >= 1 && v <= 5000;
 
 function updateLiveButtonUI() {
@@ -851,8 +1021,20 @@ function applyServerSettings(settings) {
       if (validLineK(n)) {
         if (memLineK[g] !== n) linesChanged = true;
         memLineK[g] = n;
-        try { localStorage.setItem(`compressLineK:group:${g}`, String(n)); } catch {}
+        try { localStorage.setItem(lineStoreKey(g), String(n)); } catch {}
       }
+    }
+  }
+  const autoLines = settings.autoCompactLines;
+  if (autoLines && typeof autoLines === 'object') {
+    const next = {};
+    for (const [g, val] of Object.entries(autoLines)) {
+      const n = Math.round(Number(val));
+      if (n === 0 || validLineK(n)) next[g] = n;
+    }
+    if (JSON.stringify(next) !== JSON.stringify(autoLineK)) {
+      autoLineK = next;
+      linesChanged = true;
     }
   }
   if (typeof settings.autoRefresh === 'boolean') {
@@ -887,19 +1069,22 @@ async function syncSettingsFromServer(force = false) {
     }
   } catch {}
 }
-function getLineK(model) {
-  const g = lineGroupOf(model);
-  if (serverSettingsLoaded && validLineK(memLineK[g])) return memLineK[g];
-  try { const v = Number(localStorage.getItem(lineStoreKey(model))); if (validLineK(v)) return v; } catch {}
-  return validLineK(memLineK[g]) ? memLineK[g] : (GROUP_DEFAULT_LINE_K[g] || 100);
+function getLineK(group) {
+  if (serverSettingsLoaded && validLineK(memLineK[group])) return memLineK[group];
+  try { const v = Number(localStorage.getItem(lineStoreKey(group))); if (validLineK(v)) return v; } catch {}
+  return validLineK(memLineK[group]) ? memLineK[group] : (GROUP_DEFAULT_LINE_K[group] || 100);
 }
-function saveLineK(v, model) {
-  const g = lineGroupOf(model);
-  memLineK[g] = v;
-  try { localStorage.setItem(lineStoreKey(model), String(v)); } catch {}
-  post('/api/settings', { compressLines: { [g]: v } })
+function saveLineK(v, group) {
+  memLineK[group] = v;
+  try { localStorage.setItem(lineStoreKey(group), String(v)); } catch {}
+  post('/api/settings', { compressLines: { [group]: v } })
     .then(res => { if (res?.settings) applyServerSettings(res.settings); })
     .catch(() => {});
+}
+// 0 means the group has no auto-compaction reference line.
+function getAutoLineK(group) {
+  const v = (autoLineK || GROUP_DEFAULT_AUTO_LINE_K)[group];
+  return validLineK(v) ? v : 0;
 }
 
 function setBadge(kind) {
@@ -932,12 +1117,54 @@ function fmtAxis(val) {
   return String(Math.round(val));
 }
 
-function renderSparkline(history, cap, lineK, totalTurns) {
+const LINE_COLOR = { alert: 'rgba(251, 191, 36, 0.55)', auto: 'rgba(248, 113, 113, 0.6)' };
+const LABEL_COLOR = { alert: '#fbbf24', auto: '#f87171' };
+let sparklineState = null;
+
+function clearSparkHover() {
+  $('spark-hover').textContent = '';
+  if (!sparklineState) return;
+  sparklineState.crosshair.setAttribute('display', 'none');
+  sparklineState.hoverDot.setAttribute('display', 'none');
+}
+
+function updateSparkHover(clientX) {
+  if (!sparklineState || sparklineState.history.length < 2) return;
+  const svg = $('sparkline-svg');
+  const rect = svg.getBoundingClientRect();
+  if (rect.width <= 0) return;
+  const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+  const idx = Math.round(ratio * (sparklineState.history.length - 1));
+  const point = sparklineState.history[idx];
+  const prev = idx > 0 ? sparklineState.history[idx - 1] : null;
+  const x = sparklineState.xOf(idx);
+  const y = sparklineState.yOf(point.total);
+
+  sparklineState.crosshair.setAttribute('x1', x.toFixed(1));
+  sparklineState.crosshair.setAttribute('x2', x.toFixed(1));
+  sparklineState.crosshair.removeAttribute('display');
+
+  sparklineState.hoverDot.setAttribute('cx', x.toFixed(1));
+  sparklineState.hoverDot.setAttribute('cy', y.toFixed(1));
+  sparklineState.hoverDot.setAttribute('fill', point.compacted ? '#fbbf24' : '#ffffff');
+  sparklineState.hoverDot.removeAttribute('display');
+
+  const callNum = sparklineState.startTurn + idx;
+  const deltaStr = prev ? fmtSigned(point.total - prev.total) : '';
+  $('spark-hover').textContent = t().sparkHover(callNum, fmt(point.total), deltaStr, point.compacted);
+}
+
+// cap / autoCap are in tokens (0 = no line); lineK / autoK are the same values in k for labels.
+function renderSparkline(history, { cap = 0, lineK = 0, autoCap = 0, autoK = 0, totalTurns } = {}) {
   const wrap = $('sparkline-wrap');
   const svg = $('sparkline-svg');
+  const axis = $('spark-yaxis');
+  sparklineState = null;
+  $('spark-hover').textContent = '';
   if (!Array.isArray(history) || history.length < 2) {
     wrap.style.display = 'none';
     svg.textContent = '';
+    axis.textContent = '';
     return;
   }
 
@@ -952,50 +1179,58 @@ function renderSparkline(history, cap, lineK, totalTurns) {
   const vals = history.map(p => p.total);
   const minVal = Math.min(...vals);
   const maxVal = Math.max(...vals);
-  const showCapInScale = cap > 0 && maxVal >= cap * 0.35;
-  const yMax = showCapInScale
-    ? Math.max(cap, niceCeilTokens(maxVal * 1.1))
-    : niceCeilTokens(maxVal * 1.25);
+  // A reference line joins the scale once the context gets within reach of it.
+  const refsInScale = [cap, autoCap].filter(v => v > 0 && maxVal >= v * 0.35);
+  const yMax = niceCeilTokens(Math.max(maxVal, ...refsInScale) * (refsInScale.length ? 1.1 : 1.25));
 
   const xOf = idx => history.length === 1 ? W : (idx / (history.length - 1)) * (W - 6) + 3;
   const yOf = val => padY + (1 - Math.min(1, Math.max(0, val / yMax))) * (H - padY * 2);
 
-  $('spark-y-top').textContent = fmtAxis(yMax);
-  $('spark-y-mid').textContent = fmtAxis(Math.round(yMax / 2));
-  $('spark-y-bot').textContent = '0';
+  // Y-axis labels sit at the values that matter; a label closer than 9px to an earlier one is dropped.
+  axis.textContent = '';
+  const placedY = [];
+  const addAxisLabel = (value, color) => {
+    if (!(value >= 0) || value > yMax) return;
+    const y = yOf(value);
+    if (placedY.some(py => Math.abs(py - y) < 9)) return;
+    placedY.push(y);
+    const label = document.createElement('span');
+    label.className = 'spark-ylabel';
+    label.style.top = `${y.toFixed(1)}px`;
+    if (color) label.style.color = color;
+    label.textContent = fmtAxis(value);
+    axis.appendChild(label);
+  };
+  addAxisLabel(0);
+  if (autoCap > 0) addAxisLabel(autoCap, LABEL_COLOR.auto);
+  if (cap > 0) addAxisLabel(cap, LABEL_COLOR.alert);
+  addAxisLabel(yMax);
+
   const endTurn = typeof totalTurns === 'number' && totalTurns >= history.length ? totalTurns : history.length;
   const startTurn = Math.max(1, endTurn - history.length + 1);
   $('spark-x-start').textContent = t().sparkTurn(startTurn);
   $('spark-x-end').textContent = t().sparkTurn(endTurn);
 
   svg.textContent = '';
+  const hLine = (y, stroke, dashed) => {
+    const line = document.createElementNS(ns, 'line');
+    line.setAttribute('x1', '0');
+    line.setAttribute('x2', String(W));
+    line.setAttribute('y1', y.toFixed(1));
+    line.setAttribute('y2', y.toFixed(1));
+    line.setAttribute('stroke', stroke);
+    line.setAttribute('stroke-width', '1');
+    if (dashed) line.setAttribute('stroke-dasharray', '3 3');
+    svg.appendChild(line);
+  };
 
-  // Subtle horizontal gridlines (top, mid, bottom)
-  for (const frac of [0, 0.5, 1]) {
-    const gy = padY + frac * (H - padY * 2);
-    const grid = document.createElementNS(ns, 'line');
-    grid.setAttribute('x1', '0');
-    grid.setAttribute('x2', String(W));
-    grid.setAttribute('y1', gy.toFixed(1));
-    grid.setAttribute('y2', gy.toFixed(1));
-    grid.setAttribute('stroke', 'rgba(63, 63, 70, 0.45)');
-    grid.setAttribute('stroke-width', '1');
-    svg.appendChild(grid);
-  }
+  // Subtle top and baseline gridlines
+  hLine(padY, 'rgba(63, 63, 70, 0.45)', false);
+  hLine(H - padY, 'rgba(63, 63, 70, 0.45)', false);
 
-  // Dashed alert-line reference if within chart range
-  if (cap > 0 && cap <= yMax) {
-    const lineY = yOf(cap);
-    const refLine = document.createElementNS(ns, 'line');
-    refLine.setAttribute('x1', '0');
-    refLine.setAttribute('x2', String(W));
-    refLine.setAttribute('y1', lineY.toFixed(1));
-    refLine.setAttribute('y2', lineY.toFixed(1));
-    refLine.setAttribute('stroke', 'rgba(251, 191, 36, 0.55)');
-    refLine.setAttribute('stroke-width', '1');
-    refLine.setAttribute('stroke-dasharray', '3 3');
-    svg.appendChild(refLine);
-  }
+  // Dashed reference lines (alert line, auto-compaction point) when within chart range
+  if (cap > 0 && cap <= yMax) hLine(yOf(cap), LINE_COLOR.alert, true);
+  if (autoCap > 0 && autoCap <= yMax) hLine(yOf(autoCap), LINE_COLOR.auto, true);
 
   const pts = history.map((p, i) => `${xOf(i).toFixed(1)},${yOf(p.total).toFixed(1)}`);
   const baseY = (H - padY).toFixed(1);
@@ -1036,7 +1271,26 @@ function renderSparkline(history, cap, lineK, totalTurns) {
   lastDot.setAttribute('stroke-width', '1.5');
   svg.appendChild(lastDot);
 
-  wrap.title = t().sparklineTitle(history.length, fmt(minVal), fmt(maxVal), lineK);
+  // Interactive hover crosshair & highlight dot
+  const crosshair = document.createElementNS(ns, 'line');
+  crosshair.setAttribute('y1', String(padY));
+  crosshair.setAttribute('y2', String(H - padY));
+  crosshair.setAttribute('stroke', 'rgba(228, 228, 231, 0.35)');
+  crosshair.setAttribute('stroke-width', '1');
+  crosshair.setAttribute('stroke-dasharray', '2 2');
+  crosshair.setAttribute('display', 'none');
+  svg.appendChild(crosshair);
+
+  const hoverDot = document.createElementNS(ns, 'circle');
+  hoverDot.setAttribute('r', '3.3');
+  hoverDot.setAttribute('fill', '#ffffff');
+  hoverDot.setAttribute('stroke', '#a855f7');
+  hoverDot.setAttribute('stroke-width', '1.5');
+  hoverDot.setAttribute('display', 'none');
+  svg.appendChild(hoverDot);
+
+  sparklineState = { history, startTurn, xOf, yOf, crosshair, hoverDot };
+  wrap.title = t().sparklineTitle(history.length, fmt(minVal), fmt(maxVal), lineK, autoK);
 }
 
 function clearContext(status) {
@@ -1053,19 +1307,71 @@ function clearContext(status) {
   $('pill-session').style.display = 'none';
   $('sparkline-wrap').style.display = 'none';
   $('sparkline-svg').textContent = '';
+  $('spark-yaxis').textContent = '';
   $('progress-bar-wrap').classList.remove('warn-line', 'over-line');
+  $('progress-bar-outer').title = '';
+  $('bar-tick-line').style.display = 'none';
+  $('bar-tick-auto').style.display = 'none';
   for (const part of ['cached', 'input', 'output']) {
     $(`bar-${part}`).style.width = '0%';
     $(`val-${part}`).textContent = '--';
     $(`pct-${part}`).textContent = '--%';
   }
-  $('dot-free').className = 'color-dot-free';
+  $('dot-free').className = 'legend-tick legend-tick-line';
   $('lbl-free').className = 'text-zinc-500';
   $('lbl-free').textContent = t().untilLine;
   $('val-free').className = 'text-zinc-500';
   $('val-free').textContent = '--';
   $('pct-free').className = 'font-semibold text-zinc-400 w-fixed-pct';
   $('pct-free').textContent = '--%';
+  $('row-auto').style.display = 'none';
+  sparklineState = null;
+  $('spark-hover').textContent = '';
+}
+
+// Places a reference tick on the bar; a line at the bar's right end sits on the end cap.
+function placeBarTick(id, value, scale) {
+  const el = $(id);
+  if (!(value > 0) || !(scale > 0)) {
+    el.style.display = 'none';
+    return;
+  }
+  el.style.display = 'block';
+  el.style.left = `${Math.min(100, value / scale * 100).toFixed(2)}%`;
+}
+
+function renderAutoCompactRow(total, autoK, compacted) {
+  const row = $('row-auto');
+  if (!(autoK > 0) || typeof total !== 'number') {
+    row.style.display = 'none';
+    return;
+  }
+  const dict = t();
+  const autoCap = autoK * 1000;
+  const isPast = total >= autoCap;
+  const isNear = !isPast && total >= autoCap * 0.9;
+  const tone = isPast ? 'text-red-400' : isNear ? 'text-amber-400' : null;
+
+  row.style.display = 'flex';
+  row.title = dict.autoTitle(autoK);
+  $('dot-auto').className = isPast ? 'color-dot bg-red' : 'legend-tick legend-tick-auto';
+  $('lbl-auto').textContent = isPast ? dict.overAuto : dict.untilAuto;
+  $('lbl-auto').className = tone ? `${tone}${isPast ? ' font-medium' : ''}` : 'text-zinc-500';
+  $('lbl-auto-value').textContent = `≈${autoK}k`;
+  $('val-auto').className = tone || 'text-zinc-500';
+  $('pct-auto').className = `font-semibold w-fixed-pct ${tone || 'text-zinc-400'}`;
+  if (isPast) {
+    const over = total - autoCap;
+    $('val-auto').textContent = `+${fmt(over)}`;
+    $('pct-auto').textContent = `+${(over / autoCap * 100).toFixed(1)}%`;
+  } else {
+    const left = autoCap - total;
+    $('val-auto').textContent = fmt(left);
+    $('pct-auto').textContent = `${(left / autoCap * 100).toFixed(1)}%`;
+  }
+  // Right after a compaction the numbers are still the pre-compaction ones, so the warning would be stale.
+  $('auto-hint').textContent = dict.autoHint;
+  $('auto-hint').style.display = isPast && !compacted ? 'block' : 'none';
 }
 
 function renderContext(data) {
@@ -1076,8 +1382,11 @@ function renderContext(data) {
     $('compacted-banner').style.display = data.compacted ? 'flex' : 'none';
     return;
   }
-  const lineK = getLineK(data.modelName);
+  const lineGroup = lineGroupOf(data);
+  const lineK = getLineK(lineGroup);
+  const autoK = getAutoLineK(lineGroup);
   const cap = lineK * 1000;
+  const autoCap = autoK * 1000;
   const ratio = cap > 0 ? data.totalUsed / cap : 0;
   const isOver = ratio >= 1;
   const isWarn = !isOver && ratio >= 0.8;
@@ -1095,7 +1404,7 @@ function renderContext(data) {
   $('usage-pct').title = dict.exactTitle(data.totalUsed.toLocaleString());
   $('model-tag').textContent = data.modelName || dict.unknownModel;
 
-  // Metrics pills: delta, cache hit rate, turns/compactions, session uncached burn
+  // Metrics pills: delta, cache hit rate, messages/calls/compactions, session processed total
   let hasMetrics = false;
   const deltaEl = $('pill-delta');
   if (typeof data.delta === 'number' && Number.isFinite(data.delta)) {
@@ -1131,9 +1440,11 @@ function renderContext(data) {
   const turnsEl = $('pill-turns');
   if (typeof data.turnCount === 'number' && data.turnCount > 0) {
     const comps = typeof data.compactionCount === 'number' ? data.compactionCount : 0;
+    // Older sidecar processes (not yet restarted) do not send userMessageCount; then only calls are shown.
+    const msgs = typeof data.userMessageCount === 'number' ? data.userMessageCount : 0;
     turnsEl.style.display = 'inline-flex';
-    turnsEl.textContent = dict.turnsLabel(data.turnCount, comps);
-    turnsEl.title = dict.turnsTitle(data.turnCount, comps);
+    turnsEl.textContent = dict.turnsLabel(data.turnCount, comps, msgs);
+    turnsEl.title = dict.turnsTitle(data.turnCount, comps, msgs);
     turnsEl.className = comps > 0 ? 'metric-pill warn' : 'metric-pill';
     hasMetrics = true;
   } else {
@@ -1141,10 +1452,19 @@ function renderContext(data) {
   }
 
   const sessionEl = $('pill-session');
-  if (data.sessionTotals && typeof data.sessionTotals.uncachedTokens === 'number') {
+  const st = data.sessionTotals;
+  if (st && [st.inputTokens, st.cachedTokens, st.outputTokens].every(n => typeof n === 'number')) {
+    const totals = {
+      compactionCalls: 0,
+      compactionTokens: 0,
+      ...st,
+      processedTokens: typeof st.processedTokens === 'number'
+        ? st.processedTokens
+        : st.inputTokens + st.cachedTokens + st.outputTokens
+    };
     sessionEl.style.display = 'inline-flex';
-    sessionEl.textContent = dict.sessionLabel(fmt(data.sessionTotals.uncachedTokens));
-    sessionEl.title = dict.sessionTitle(data.sessionTotals);
+    sessionEl.textContent = dict.sessionLabel(fmt(totals.processedTokens));
+    sessionEl.title = dict.sessionTitle(totals);
     sessionEl.className = 'metric-pill';
     hasMetrics = true;
   } else {
@@ -1153,21 +1473,26 @@ function renderContext(data) {
 
   $('metrics-row').style.display = hasMetrics ? 'flex' : 'none';
 
-  // Normalize bar scale when totalUsed exceeds alert line so segments never distort or clip
+  // One scale for the segments and both reference ticks, so the overage past either line stays visible.
   const barWrap = $('progress-bar-wrap');
   barWrap.classList.toggle('warn-line', isWarn);
   barWrap.classList.toggle('over-line', isOver);
-  const barDenom = Math.max(cap, data.totalUsed || 0);
+  const barScale = Math.max(cap, autoCap, data.totalUsed || 0);
   for (const [part, field] of [['cached', 'cachedTokens'], ['input', 'inputTokens'], ['output', 'outputTokens']]) {
     const value = data.breakdown?.[field];
-    const barPct = barDenom && value != null ? (value / barDenom * 100) : 0;
-    const linePct = cap && value != null ? (value / cap * 100).toFixed(1) : null;
+    const barPct = barScale && value != null ? (value / barScale * 100) : 0;
+    // Breakdown percentages are each part's share of the current context, matching the segment proportions.
+    const sharePct = data.totalUsed > 0 && value != null ? (value / data.totalUsed * 100).toFixed(1) : null;
     $(`bar-${part}`).style.width = `${Math.min(100, Math.max(0, barPct)).toFixed(2)}%`;
     $(`val-${part}`).textContent = fmt(value);
-    $(`pct-${part}`).textContent = linePct ? `${linePct}%` : '--%';
+    $(`pct-${part}`).textContent = sharePct !== null ? `${sharePct}%` : '--%';
   }
+  placeBarTick('bar-tick-line', cap, barScale);
+  placeBarTick('bar-tick-auto', autoCap, barScale);
+  $('progress-bar-outer').title = dict.barTitle(lineK, autoK);
 
-  renderSparkline(data.history, cap, lineK, data.turnCount);
+  renderSparkline(data.history, { cap, lineK, autoCap, autoK, totalTurns: data.turnCount });
+  renderAutoCompactRow(data.totalUsed, autoK, data.compacted);
 
   if (isOver) {
     const over = data.totalUsed - cap;
@@ -1180,7 +1505,7 @@ function renderContext(data) {
     $('pct-free').textContent = `+${(over / cap * 100).toFixed(1)}%`;
   } else {
     const left = Math.max(0, cap - data.totalUsed);
-    $('dot-free').className = isWarn ? 'color-dot bg-amber' : 'color-dot-free';
+    $('dot-free').className = 'legend-tick legend-tick-line';
     $('lbl-free').className = isWarn ? 'text-amber-400' : 'text-zinc-500';
     $('lbl-free').textContent = dict.untilLine;
     $('val-free').className = isWarn ? 'text-amber-400' : 'text-zinc-500';
@@ -1273,6 +1598,39 @@ function buildOtherBucketRow(kind, bucket) {
   return row;
 }
 
+// While collapsed, the button lists each other pool's remaining percentages (weekly · 5-hour), so an
+// alternative pool is visible when the current one runs out.
+function renderOtherQuotasSummary(otherGroups, expanded) {
+  const summary = $('other-quotas-summary');
+  const btn = $('btn-other-quotas');
+  summary.textContent = '';
+  btn.title = '';
+  if (expanded) return;
+  const tooltip = [];
+  for (const g of otherGroups) {
+    const buckets = [['weekly', g.weekly], ['fiveHour', g.fiveHour]].filter(([, b]) => b);
+    if (!buckets.length) continue;
+    const title = localizeGroupTitle(g.id, g.title);
+    const item = document.createElement('span');
+    const name = document.createElement('span');
+    name.className = 'text-zinc-400';
+    name.textContent = `${title} `;
+    item.appendChild(name);
+    buckets.forEach(([, bucket], i) => {
+      if (i > 0) item.appendChild(document.createTextNode(' · '));
+      const pct = document.createElement('span');
+      pct.className = `num font-semibold ${quotaColorFor(bucket.pct).text}`;
+      pct.textContent = bucket.pct == null ? '--%' : `${bucket.pct}%`;
+      item.appendChild(pct);
+    });
+    summary.appendChild(item);
+    tooltip.push(`${title}: ` + buckets
+      .map(([kind, bucket]) => `${localizeBucketName(kind, bucket)} ${bucket.pct == null ? '--' : bucket.pct}%`)
+      .join(' · '));
+  }
+  btn.title = tooltip.join('\n');
+}
+
 function renderOtherQuotas(otherGroups, forceExpanded = false) {
   const wrap = $('other-quotas-wrap');
   const btn = $('btn-other-quotas');
@@ -1293,6 +1651,7 @@ function renderOtherQuotas(otherGroups, forceExpanded = false) {
   caret.textContent = expanded ? '▾' : '▸';
   list.style.display = expanded ? 'flex' : 'none';
   list.textContent = '';
+  renderOtherQuotasSummary(otherGroups, expanded);
 
   if (!expanded) return;
   for (const g of otherGroups) {
@@ -1398,7 +1757,7 @@ async function refreshContextData(options = {}) {
       const sig = `${data.modelName || ''}|${data.totalUsed ?? ''}|${data.turnCount ?? ''}|${data.compacted ? 1 : 0}`;
       usageChanged = lastObservedSignature !== null && sig !== lastObservedSignature;
       lastObservedSignature = sig;
-      group = groupOf(data.modelName) || data.modelGroup;
+      group = quotaGroupOf(data);
     }
 
     const groupChanged = group !== currentGroup;
@@ -1437,7 +1796,7 @@ async function refreshContextData(options = {}) {
         lastQuotaFetchAt = Date.now();
         // Re-evaluate group once quotas are known (e.g. if an Argon-specific group exists)
         if (data?.modelName) {
-          group = groupOf(data.modelName) || data.modelGroup;
+          group = quotaGroupOf(data);
           currentGroup = group;
         }
       }
@@ -1481,18 +1840,18 @@ document.addEventListener('DOMContentLoaded', () => {
 document.addEventListener('visibilitychange', scheduleWakeRefresh);
 window.addEventListener('focus', scheduleWakeRefresh);
 window.addEventListener('resize', () => {
-  if (lastStatusData?.contextStatus === 'ready') {
-    const lineK = getLineK(lastStatusData.modelName);
-    renderSparkline(lastStatusData.history, lineK * 1000, lineK, lastStatusData.turnCount);
-  }
+  // The sparkline is drawn at the measured pixel width, so redraw on resize.
+  if (lastStatusData?.contextStatus === 'ready') renderContext(lastStatusData);
 });
 $('line-input').addEventListener('change', () => {
-  const model = lastStatusData?.modelName;
+  const group = lineGroupOf(lastStatusData);
   const v = Math.round(Number($('line-input').value));
-  if (validLineK(v)) saveLineK(v, model);
-  $('line-input').value = getLineK(model);
+  if (validLineK(v)) saveLineK(v, group);
+  $('line-input').value = getLineK(group);
   if (lastStatusData) renderContext(lastStatusData);
 });
+$('sparkline-svg').addEventListener('mousemove', e => updateSparkHover(e.clientX));
+$('sparkline-svg').addEventListener('mouseleave', clearSparkHover);
 
   </script>
 </body>

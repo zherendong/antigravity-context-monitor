@@ -27,7 +27,7 @@
      - `cache_read_tokens`（Cache Read / 紫色缓存读取）
      - `output_tokens`（Last Output / 橙色上次输出）
    - **蓝色 Input 与紫色 Cache Read 的变化观察（作者实测观察与推测，非官方文档结论，仅供参考）**：在日常测试中观察到，平时给 Agent 新发的消息（或首次开口、压缩后的首轮对话）会记录在蓝色的 `Input` 中；当 Agent 回复后，下一轮对话时之前的历史消息通常会转为紫色的 `Cache Read`。从实测配额掉速来看，紫色缓存保持有效时持续对话似乎更省配额；而长时间闲置或中途修改 `GEMINI.md` 全局规则后，曾观察到下一轮紫色缓存归零、历史内容重新计入蓝色 `Input` 的现象。
-   - **压缩后刷新说明（基于当前宿主日志观察）**：观察到的 `CHECKPOINT` 总结记录不包含这三个 Token 用量字段，因此仅凭该记录无法更新压缩后的估算值。后续模型回复写入完整用量后，再刷新面板即可看到新数字。
+   - **压缩后刷新说明（基于宿主日志观察）**：较新的宿主会在 `CHECKPOINT` 总结记录里写入这三个字段，但它们是压缩调用本身的用量（读的是压缩前的整个上下文），不代表压缩后的上下文大小。因此面板只把它们计入「累计处理」，上下文估算仍等下一条模型回复写入用量后再更新。部分 `CHECKPOINT` 记录不带这些字段。
    - **缺一不可**：三项数字只要缺任何一项或格式不合法，面板都会直接显示等待/不可用状态，**绝不用 `0` 充数**。
 3. **剩余配额（Quota）**：
    - 底部绿色圆环区域**直接同步显示 Antigravity 官方本机接口的数据**（通过宿主注入本机进程的环境变量 `ANTIGRAVITY_LS_ADDRESS` 与 `ANTIGRAVITY_CSRF_TOKEN`，向本机 Language Server 接口 `/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary` 发起本地请求，并在消除浮点尾数误差后对百分比向下取整，以对齐实测观察到的官方菜单显示）。
@@ -37,10 +37,11 @@
 
 ### 2. 关于“压缩线（Compress Line）”——这不是官方上限！
 
-- Antigravity 官方目前没有公布各模型的真实上下文上限和自动压缩触发点。因此，**本插件不猜测、也不内置任何假装成官方数据的容量上限**。
+- Antigravity 官方目前没有公布各模型的真实上下文上限和自动压缩触发点。面板上的自动压缩参考线来自本机日志观察（见下文），不是官方数据。
 - 面板右上角的 `of line [ 100 ] k` 是**你自己设定的手动压缩提醒线**（单位为 `k` tokens，可输入范围 `1–5000`）。
 - 初始默认值按额度分组自动设定：**所有 Gemini 模型（含 Argon、Carbon、Orchestrator 等）统一默认 `300`k**、**Claude / GPT 默认 `100`k**。
-- 压缩线按**同一组额度共用一条**，由当前 fork 持久化保存到本机 `~/.gemini/config/context-monitor-settings.json`（同时保留 `localStorage` 与内存回退）：在一个 Gemini 窗口修改后，所有 Gemini 模型都会同步更新，重启后依然保留；Claude 和 GPT 共用另一条。面板上的百分比、进度条长度以及 `距提醒线`（距离提醒线剩余量）全部相对于这条线计算。
+- 压缩线按**同一组额度共用一条**，由当前 fork 持久化保存到本机 `~/.gemini/config/context-monitor-settings.json`（同时保留 `localStorage` 与内存回退）：在一个 Gemini 窗口修改后，所有 Gemini 模型都会同步更新，重启后依然保留；Claude 和 GPT 共用另一条。标题里的百分比和 `距提醒线`（距离提醒线剩余量）相对于这条线计算；明细里的百分比是各部分占当前上下文的比例。
+- **自动压缩参考线（fork 新增，基于本机日志观察）**：本机日志里，Gemini 4 系列会话在上下文达到 494k–564k 时被 Antigravity 自动压缩，压缩后下一次调用从 9k–35k 重新开始。因此 Gemini 组默认在 `500`k 画一条红色参考线（折线图虚线、进度条刻度和 `距自动压缩` 一行），超过后提示下一次调用前大概率会自动压缩。Claude 会话在日志里到过 580k 也没有压缩，所以 Claude 组默认不显示。可在 `~/.gemini/config/context-monitor-settings.json` 的 `autoCompactLines` 里按模型组修改（单位 k tokens），设为 `0` 关闭。
 - **作者个人样本观察（仅供参考，非官方结论或额度保证）**：
   - 在个人使用样本中观察到，上下文越大，单次回复（尤其是带多步工具调用往返）消耗的配额往往越多。
   - **作者本人日常习惯**：**Argon 和 Claude 通常在 `100k` 以内手动压缩**（在作者个人的少量测试样本中，Claude 在 `60k` 左右时曾观察到单次回复消耗在周额度的 `1%` 以内，但实际消耗受具体任务与工具调用影响，不做保证）；**Gemini 3.8 在作者实测中观察到会在 `250k` 左右触发自动压缩**（默认提醒线设为 `300k`，如希望在之前收到提醒可自行调小）。
@@ -129,15 +130,16 @@ An unofficial, local side-panel plugin for Antigravity IDE that displays **estim
 2. **Context Token Counts**:
    - Extracted from the latest `PLANNER_RESPONSE` entry in the same `transcript.jsonl`, requiring all three fields: `input_tokens` (blue), `cache_read_tokens` (purple), and `output_tokens` (orange). If any field is missing or invalid, the panel reports the usage as unavailable rather than substituting `0`.
    - **Blue `Input` vs. Purple `Cache Read` (Author's Live Observation & Inference — for reference only, not official documentation)**: In live testing, new messages sent to the agent (or the first turn after starting/compacting a session) appear as blue `Input`, while prior history typically shifts into purple `Cache Read` on subsequent turns. Based on observed quota consumption, continuing a conversation while purple cache remains active appears to use less quota, whereas extended idle time or mid-conversation edits to `GEMINI.md` have been observed to reset `Cache Read` to `0` and recount history under blue `Input`.
-   - **Post-Compaction Refresh (based on observed host logs)**: The observed `CHECKPOINT` summary entries do not contain the three token usage fields, so they alone cannot update the estimate after compaction. Refresh the panel after a subsequent model response records complete usage data.
+   - **Post-Compaction Refresh (based on observed host logs)**: Newer hosts write the three token fields on `CHECKPOINT` entries, but they describe the compaction call itself (which reads the whole pre-compaction context), not the context size after compaction. The panel adds them to the session total and keeps the context estimate until the next model response records fresh usage. Some `CHECKPOINT` entries carry no token fields.
 3. **Remaining Quota**:
    - The green ring section directly mirrors the official quota data returned by the host's local Language Server endpoint (`/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary`, queried via `ANTIGRAVITY_LS_ADDRESS` and `ANTIGRAVITY_CSRF_TOKEN`, with percentages floored to integers after floating-point rounding correction to align with observed native UI display) and grouped into **Gemini Models** and **Claude and GPT models** (after the Antigravity update, Argon no longer has a separate quota — all Gemini models, including Argon, Carbon, Neon, Hydrogen, and Orchestrator, share the **Gemini Models** quota).
 
 ### 2. About the "Compress Line" (Not an Official Limit)
 
-- Antigravity does not publish official context window limits or auto-compaction thresholds per model. This plugin **does not hardcode or guess fake official limits**.
+- Antigravity does not publish official context window limits or auto-compaction thresholds per model. The auto-compaction reference line comes from local log observations (see below), not official data.
 - The `of line [ 100 ] k` input in the top-right corner is **your own custom threshold** (in `k` tokens, range `1–5000`), with quota-group defaults (**`300`k for all Gemini models**, **`100`k for Claude/GPT**). The compress line is shared per quota group and saved in the panel page's `localStorage` (`compressLineK:group:<group>`, now consolidated into `gemini` and `claude` only, with `default` and in-memory fallbacks): changing it in one Gemini window updates it for all Gemini models, while Claude and GPT share their own line. **Persistence across storage origins or restarts is not guaranteed, and other open panels will not immediately sync**.
-- All percentages, the segmented progress bar, and `Until compress line` are calculated relative to your custom threshold as a personal reminder for when to run `/compact`.
+- The header percentage and `Until alert line` are calculated relative to your custom threshold as a personal reminder for when to run `/compact`; breakdown percentages are each part's share of the current context.
+- **Auto-Compaction Reference Line (fork addition, based on local logs)**: In local transcripts, Gemini 4 conversations were auto-compacted by Antigravity at 494k–564k context, and the next call restarted at 9k–35k. The Gemini group therefore shows a red reference at `500`k by default (dashed sparkline line, progress-bar tick, and an `Until auto-compact` row), with a hint once the context is past it. Claude conversations reached 580k without compaction, so that group has no line by default. Change it per model group under `autoCompactLines` in `~/.gemini/config/context-monitor-settings.json` (k tokens; `0` turns it off).
 - **Author's Personal Sample Observations (for reference only, not official limits or guarantees)**: In the author's own usage samples, larger contexts (especially with multi-step tool calls) generally correlated with higher quota drain. The author personally compacts **Gemini 4 Argon and Claude within `100k`** (or around `60k` on Claude, where single-turn drain in a few personal samples was observed within ~1% of weekly quota, though actual usage varies by task). **Gemini 3.8 was observed auto-compacting around `250k`** in the author's live tests.
 
 ### 3. Known Limitations
