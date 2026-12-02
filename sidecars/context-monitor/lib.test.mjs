@@ -12,7 +12,8 @@ import {
   matchQuotaGroup,
   parseQuotaGroups,
   parseUsage,
-  saveSettings
+  saveSettings,
+  summarizeChildTranscript
 } from './lib.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -432,6 +433,72 @@ test('getBrainDir resolves <appData>/brain from sidecar ANTIGRAVITY_EXECUTABLE_D
       resolve(homedir(), '.gemini', 'antigravity', 'brain')
     );
     assert.equal(getBrainDir({}), resolve(homedir(), '.gemini', 'antigravity', 'brain'));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('parseUsage extracts spawned subagents and summarizeChildTranscript reads child usage and error state', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cm-subagents-'));
+  try {
+    const childId = 'sub-1111-2222';
+    const childLogsDir = join(dir, childId, '.system_generated', 'logs');
+    mkdirSync(childLogsDir, { recursive: true });
+    writeFileSync(join(childLogsDir, 'transcript.jsonl'), [
+      JSON.stringify({
+        type: 'PLANNER_RESPONSE',
+        model: 'gemini-4-flash',
+        input_tokens: 4000,
+        cache_read_tokens: 12000,
+        output_tokens: 500,
+        tool_calls: [{ name: 'read_file', args: {} }]
+      })
+    ].join('\n') + '\n', 'utf-8');
+
+    const parentTranscript = [
+      JSON.stringify({
+        type: 'PLANNER_RESPONSE',
+        model: 'gemini-4-neon-medium',
+        input_tokens: 1000,
+        cache_read_tokens: 20000,
+        output_tokens: 300,
+        tool_calls: [{
+          name: 'invoke_subagent',
+          args: { Role: '"Codebase Researcher"', TypeName: '"research"', Model: '"flash"' }
+        }]
+      }),
+      JSON.stringify({
+        type: 'GENERIC',
+        content: `Created the following subagent:\n{\n  "conversationId":  "${childId}"\n}`
+      })
+    ].join('\n');
+
+    const parsed = parseUsage(parentTranscript);
+    assert.equal(parsed.subagents.length, 1);
+    assert.deepEqual(parsed.subagents[0], {
+      conversationId: childId,
+      role: 'Codebase Researcher',
+      typeName: 'research',
+      requestedModel: 'flash',
+      errored: false
+    });
+
+    const reader = createTranscriptReader();
+    const summary = summarizeChildTranscript(childId, parsed.subagents[0], reader, dir);
+    assert.equal(summary.role, 'Codebase Researcher');
+    assert.equal(summary.modelName, 'gemini-4-flash');
+    assert.equal(summary.modelGroup, 'gemini');
+    assert.equal(summary.totalUsed, 16500);
+    assert.equal(summary.turnCount, 1);
+    assert.equal(summary.state, 'working');
+
+    const withError = parseUsage(parentTranscript + '\n' + JSON.stringify({
+      type: 'SYSTEM_MESSAGE',
+      content: `The subagent Codebase Researcher with id "${childId}" encountered an error: RESOURCE_EXHAUSTED`
+    }));
+    assert.equal(withError.subagents[0].errored, true);
+    const errSummary = summarizeChildTranscript(childId, withError.subagents[0], reader, dir);
+    assert.equal(errSummary.state, 'error');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

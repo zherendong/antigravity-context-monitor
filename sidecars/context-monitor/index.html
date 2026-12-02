@@ -348,6 +348,122 @@
       font-size: 10px;
       line-height: 14px;
     }
+    .inspect-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+      padding: 5px 8px;
+      border-radius: 6px;
+      border: 1px solid rgba(168, 85, 247, 0.35);
+      background: rgba(168, 85, 247, 0.1);
+      color: #d8b4fe;
+      font-size: 10px;
+      line-height: 14px;
+    }
+    .btn-back-main {
+      padding: 1px 6px;
+      border-radius: 4px;
+      border: 1px solid rgba(168, 85, 247, 0.45);
+      background: rgba(168, 85, 247, 0.15);
+      color: #f3e8ff;
+      font-size: 10px;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .btn-back-main:hover {
+      background: rgba(168, 85, 247, 0.28);
+    }
+    .agents-wrap {
+      display: none;
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid #27272a;
+    }
+    .agents-list {
+      margin-top: 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .agent-row {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 8px;
+      border-radius: 6px;
+      border: 1px solid #27272a;
+      background: #1c1c1f;
+      color: #e4e4e7;
+      text-align: left;
+      cursor: pointer;
+      transition: border-color 150ms ease, background-color 150ms ease;
+    }
+    .agent-row:hover {
+      border-color: #3f3f46;
+      background: #222226;
+    }
+    .agent-row.active {
+      border-color: rgba(168, 85, 247, 0.55);
+      background: rgba(168, 85, 247, 0.1);
+    }
+    .agent-left {
+      min-width: 0;
+      flex: 1;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .agent-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 9999px;
+      flex-shrink: 0;
+      background: #71717a;
+    }
+    .agent-dot.working { background: #34d399; box-shadow: 0 0 5px rgba(52, 211, 153, 0.6); }
+    .agent-dot.error { background: #f87171; }
+    .agent-dot.killed { background: #3f3f46; }
+    .agent-meta {
+      min-width: 0;
+      flex: 1;
+    }
+    .agent-name {
+      font-size: 11px;
+      font-weight: 500;
+      color: #e4e4e7;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .agent-sub {
+      font-size: 10px;
+      color: #71717a;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .agent-right {
+      flex-shrink: 0;
+      text-align: right;
+    }
+    .agent-bar {
+      width: 48px;
+      height: 3px;
+      border-radius: 9999px;
+      background: #27272a;
+      overflow: hidden;
+      margin-top: 3px;
+      margin-left: auto;
+    }
+    .agent-bar-fill {
+      height: 100%;
+      background: #a855f7;
+    }
 
     .color-dot {
       width: 8px;
@@ -521,6 +637,12 @@
       </span>
     </div>
 
+    <!-- Drilldown Banner (shown when inspecting a subagent or swarm member) -->
+    <div id="inspect-banner" class="inspect-banner">
+      <span id="inspect-text" style="min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"></span>
+      <button id="btn-back-main" onclick="clearInspection()" class="btn-back-main" type="button">返回主会话</button>
+    </div>
+
     <!-- Compacted Banner (shown after CHECKPOINT until next PLANNER_RESPONSE) -->
     <div id="compacted-banner" class="compacted-banner">
       <span id="compacted-text">已压缩 · 等待下一条回复更新上下文</span>
@@ -627,6 +749,15 @@
       </div>
     </div>
 
+    <!-- Subagents Section (hidden when this session has no spawned subagents) -->
+    <div id="subagents-wrap" class="agents-wrap">
+      <div class="flex items-center justify-between text-xs text-zinc-400 font-medium">
+        <span id="subagents-title" class="font-semibold text-xs text-zinc-200">子代理</span>
+        <span id="subagents-summary" class="num text-10 text-zinc-500"></span>
+      </div>
+      <div id="subagents-list" class="agents-list"></div>
+    </div>
+
     <!-- Divider -->
     <div class="divider"></div>
 
@@ -709,6 +840,7 @@ let currentLocale = 'zh';
 let lastQuotaFetchAt = 0;
 let lastSettingsSyncAt = 0;
 let lastObservedSignature = null;
+let inspectedId = null;
 
 const LIVE_POLL_MS = 2500;
 const QUOTA_TTL_MS = 60000;
@@ -761,6 +893,12 @@ const I18N = {
     sparkTurn: n => `第 ${n} 次调用`,
     sparkHover: (n, val, delta, compacted) => `第 ${n} 次 · ${val}` + (delta ? ` (${delta})` : '') + (compacted ? ' · 压缩后' : ''),
     helpLabel: '口径说明',
+    subagentsTitle: n => `子代理 (${n})`,
+    subagentsSummary: (active, totalProcessed) => [active > 0 ? `${active} 运行中` : null, totalProcessed > 0 ? `合计 ${fmt(totalProcessed)}` : null].filter(Boolean).join(' · '),
+    inspectSubagent: label => `正在查看子代理：${label}`,
+    backToMain: '返回主会话',
+    agentStates: { working: '运行中', idle: '空闲', error: '异常', killed: '已终止' },
+    agentCalls: n => `${n} 次调用`,
     status: {
       unbound: '等待绑定会话...',
       invalid_id: '无效的会话 ID',
@@ -828,6 +966,12 @@ const I18N = {
     sparkTurn: n => `call ${n}`,
     sparkHover: (n, val, delta, compacted) => `#${n} · ${val}` + (delta ? ` (${delta})` : '') + (compacted ? ' · compacted' : ''),
     helpLabel: 'About',
+    subagentsTitle: n => `Subagents (${n})`,
+    subagentsSummary: (active, totalProcessed) => [active > 0 ? `${active} active` : null, totalProcessed > 0 ? `${fmt(totalProcessed)} total` : null].filter(Boolean).join(' · '),
+    inspectSubagent: label => `Viewing subagent: ${label}`,
+    backToMain: 'Back to main',
+    agentStates: { working: 'working', idle: 'idle', error: 'error', killed: 'killed' },
+    agentCalls: n => plural(n, 'call', 'calls'),
     status: {
       unbound: 'Waiting for session binding...',
       invalid_id: 'Invalid session ID',
@@ -926,7 +1070,111 @@ function applyStaticLocale() {
   $('bar-cached').title = dict.cached;
   $('bar-input').title = dict.input;
   $('bar-output').title = dict.output;
+  $('btn-back-main').textContent = dict.backToMain;
   updateLiveButtonUI();
+}
+
+function inspectAgent(id) {
+  if (!id || id === inspectedId) {
+    inspectedId = null;
+  } else {
+    inspectedId = id;
+  }
+  refreshContextData({ forceQuota: false, forceSettings: false });
+}
+
+function clearInspection() {
+  if (!inspectedId) return;
+  inspectedId = null;
+  refreshContextData({ forceQuota: false, forceSettings: false });
+}
+
+function renderInspectBanner(inspected) {
+  const banner = $('inspect-banner');
+  if (!inspected) {
+    banner.style.display = 'none';
+    return;
+  }
+  const dict = t();
+  $('inspect-text').textContent = dict.inspectSubagent(inspected.label || inspected.conversationId);
+  $('btn-back-main').textContent = dict.backToMain;
+  banner.style.display = 'flex';
+}
+
+function buildAgentRow(item, isActive) {
+  const dict = t();
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = `agent-row${isActive ? ' active' : ''}`;
+  btn.onclick = () => inspectAgent(item.conversationId);
+
+  const left = document.createElement('div');
+  left.className = 'agent-left';
+  const dot = document.createElement('span');
+  dot.className = `agent-dot ${item.state || 'idle'}`;
+  left.appendChild(dot);
+
+  const meta = document.createElement('div');
+  meta.className = 'agent-meta';
+  const name = document.createElement('div');
+  name.className = 'agent-name';
+  name.textContent = item.role || item.name || item.typeName || item.conversationId.slice(0, 8);
+  meta.appendChild(name);
+
+  const sub = document.createElement('div');
+  sub.className = 'agent-sub num';
+  const parts = [];
+  if (item.typeName) parts.push(item.typeName);
+  if (item.modelName) parts.push(item.modelName);
+  if (item.turnCount > 0) parts.push(dict.agentCalls(item.turnCount));
+  parts.push(dict.agentStates[item.state] || item.state || dict.agentStates.idle);
+  sub.textContent = parts.join(' · ');
+  meta.appendChild(sub);
+  left.appendChild(meta);
+
+  const right = document.createElement('div');
+  right.className = 'agent-right num';
+  const val = document.createElement('div');
+  val.className = 'text-11 font-semibold text-zinc-200';
+  val.textContent = item.totalUsed != null ? fmt(item.totalUsed) : '--';
+  right.appendChild(val);
+
+  const group = item.modelGroup || 'default';
+  const cap = getLineK(group) * 1000;
+  const pct = item.totalUsed != null && cap > 0 ? Math.min(100, Math.max(0, (item.totalUsed / cap) * 100)) : 0;
+  const bar = document.createElement('div');
+  bar.className = 'agent-bar';
+  const fill = document.createElement('div');
+  fill.className = 'agent-bar-fill';
+  fill.style.width = `${pct.toFixed(1)}%`;
+  if (pct >= 100) fill.style.backgroundColor = '#ef4444';
+  else if (pct >= 80) fill.style.backgroundColor = '#f59e0b';
+  bar.appendChild(fill);
+  right.appendChild(bar);
+
+  btn.appendChild(left);
+  btn.appendChild(right);
+  return btn;
+}
+
+function renderSubagents(subagents) {
+  const wrap = $('subagents-wrap');
+  const list = $('subagents-list');
+  if (!Array.isArray(subagents) || subagents.length === 0) {
+    wrap.style.display = 'none';
+    list.textContent = '';
+    return;
+  }
+  const dict = t();
+  const active = subagents.filter(s => s.state === 'working').length;
+  const totalProcessed = subagents.reduce((sum, s) => sum + (s.processedTokens || 0), 0);
+  $('subagents-title').textContent = dict.subagentsTitle(subagents.length);
+  $('subagents-summary').textContent = dict.subagentsSummary(active, totalProcessed);
+  list.textContent = '';
+  for (const item of subagents) {
+    list.appendChild(buildAgentRow(item, inspectedId === item.conversationId));
+  }
+  wrap.style.display = 'block';
 }
 
 function toggleLocale() {
@@ -1325,6 +1573,7 @@ function clearContext(status) {
   $('pct-free').className = 'font-semibold text-zinc-400 w-fixed-pct';
   $('pct-free').textContent = '--%';
   $('row-auto').style.display = 'none';
+  $('inspect-banner').style.display = 'none';
   sparklineState = null;
   $('spark-hover').textContent = '';
 }
@@ -1376,8 +1625,11 @@ function renderAutoCompactRow(total, autoK, compacted) {
 
 function renderContext(data) {
   const dict = t();
+  renderInspectBanner(data.inspected);
+  renderSubagents(data.subagents);
   if (data.contextStatus !== 'ready') {
     clearContext(data.contextStatus);
+    renderInspectBanner(data.inspected);
     if (data.modelName) $('model-tag').textContent = data.modelName;
     $('compacted-banner').style.display = data.compacted ? 'flex' : 'none';
     return;
@@ -1726,7 +1978,9 @@ async function refreshContextData(options = {}) {
       currentGroup = null;
       lastStatusData = null;
       lastObservedSignature = null;
+      inspectedId = null;
       clearContext(live.status === 'valid' ? 'unavailable' : live.status);
+      renderSubagents([]);
       renderQuota(null);
       return false;
     };
@@ -1734,7 +1988,9 @@ async function refreshContextData(options = {}) {
       displayedKey = key;
       currentGroup = null;
       lastObservedSignature = null;
+      inspectedId = null;
       clearContext(binding.status === 'valid' ? 'unavailable' : binding.status);
+      renderSubagents([]);
       renderQuota(null);
     }
     await syncSettingsFromServer(forceSettings || !background);
@@ -1745,9 +2001,11 @@ async function refreshContextData(options = {}) {
     let group = null;
     if (binding.status === 'valid') {
       try {
-        data = await post('/api/status', { conversationId: binding.id });
+        const reqBody = inspectedId ? { conversationId: binding.id, inspectId: inspectedId } : { conversationId: binding.id };
+        data = await post('/api/status', reqBody);
         if (!isCurrent()) return;
         if (data.conversationId !== binding.id) throw new Error('Session mismatch');
+        if (inspectedId && !data.inspected) inspectedId = null;
         lastStatusData = data;
         renderContext(data);
       } catch {

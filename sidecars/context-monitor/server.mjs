@@ -9,7 +9,8 @@ import {
   loadSettings,
   parseQuotaGroups,
   resolveSessionId,
-  saveSettings
+  saveSettings,
+  summarizeChildTranscript
 } from './lib.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -102,13 +103,13 @@ function handleStatus(params) {
   const validContainer = params === undefined || (params !== null && typeof params === 'object' && !Array.isArray(params));
   const session = validContainer ? resolveSessionId(params?.conversationId) : { status: 'invalid_id', id: null };
   let contextStatus = session.status;
-  let parsed = null;
+  let rootParsed = null;
   if (session.status === 'valid') {
     const path = getTranscriptPath(session.id);
     if (path) {
       try {
-        parsed = transcriptReader.read(path);
-        contextStatus = parsed.usage ? 'ready' : parsed.awaiting ? 'awaiting_usage' : 'unavailable';
+        rootParsed = transcriptReader.read(path);
+        contextStatus = rootParsed.usage ? 'ready' : rootParsed.awaiting ? 'awaiting_usage' : 'unavailable';
       } catch {
         contextStatus = 'unavailable';
       }
@@ -116,22 +117,58 @@ function handleStatus(params) {
       contextStatus = 'unavailable';
     }
   }
+
+  const subagents = rootParsed?.subagents?.length
+    ? rootParsed.subagents.map(sub => summarizeChildTranscript(sub.conversationId, sub, transcriptReader))
+    : [];
+
+  // Optional drilldown: only allow inspecting a child conversation belonging to this bound session.
+  const requestedInspect = validContainer && typeof params?.inspectId === 'string' ? params.inspectId : null;
+  let inspected = null;
+  let activeParsed = rootParsed;
+  if (requestedInspect && requestedInspect !== session.id) {
+    const matchSub = subagents.find(s => s.conversationId === requestedInspect);
+    if (matchSub) {
+      const childPath = getTranscriptPath(matchSub.conversationId);
+      if (childPath) {
+        try {
+          activeParsed = transcriptReader.read(childPath);
+          contextStatus = activeParsed.usage ? 'ready' : activeParsed.awaiting ? 'awaiting_usage' : 'unavailable';
+        } catch {
+          activeParsed = null;
+          contextStatus = 'unavailable';
+        }
+      } else {
+        activeParsed = null;
+        contextStatus = 'unavailable';
+      }
+      inspected = {
+        conversationId: matchSub.conversationId,
+        kind: 'subagent',
+        label: matchSub.role || matchSub.typeName || matchSub.conversationId.slice(0, 8),
+        state: matchSub.state
+      };
+    }
+  }
+
   return {
     contextStatus,
     conversationId: session.id,
-    modelName: parsed?.modelName ?? null,
-    modelGroup: parsed?.modelGroup ?? null,
-    totalUsed: parsed?.totalUsed ?? null,
-    delta: parsed?.delta ?? null,
-    turnCount: parsed?.turnCount ?? 0,
-    userMessageCount: parsed?.userMessageCount ?? 0,
-    cacheHitRate: parsed?.cacheHitRate ?? null,
-    cacheDropped: parsed?.cacheDropped ?? false,
-    compacted: parsed?.compacted ?? false,
-    compactionCount: parsed?.compactionCount ?? 0,
-    history: parsed?.history ?? [],
-    sessionTotals: parsed?.sessionTotals ?? null,
-    breakdown: parsed?.usage || { inputTokens: null, cachedTokens: null, outputTokens: null }
+    inspected,
+    modelName: activeParsed?.modelName ?? null,
+    modelGroup: activeParsed?.modelGroup ?? null,
+    totalUsed: activeParsed?.totalUsed ?? null,
+    delta: activeParsed?.delta ?? null,
+    turnCount: activeParsed?.turnCount ?? 0,
+    userMessageCount: activeParsed?.userMessageCount ?? 0,
+    cacheHitRate: activeParsed?.cacheHitRate ?? null,
+    cacheDropped: activeParsed?.cacheDropped ?? false,
+    compacted: activeParsed?.compacted ?? false,
+    compactionCount: activeParsed?.compactionCount ?? 0,
+    history: activeParsed?.history ?? [],
+    sessionTotals: activeParsed?.sessionTotals ?? null,
+    breakdown: activeParsed?.usage || { inputTokens: null, cachedTokens: null, outputTokens: null },
+    subagents
   };
 }
 

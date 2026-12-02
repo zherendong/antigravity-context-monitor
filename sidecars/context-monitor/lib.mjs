@@ -117,6 +117,26 @@ function tokenFields(event) {
   return fields.every(validCount) ? fields : null;
 }
 
+function unquoteArg(val) {
+  if (typeof val !== 'string') return val == null ? '' : String(val);
+  const s = val.trim();
+  if (s.length >= 2 && s.startsWith('"') && s.endsWith('"')) {
+    try {
+      return String(JSON.parse(s));
+    } catch {
+      return s.slice(1, -1);
+    }
+  }
+  return s;
+}
+
+function extractCreatedSubagentId(content) {
+  if (typeof content !== 'string' || !content.includes('conversationId')) return null;
+  if (!/Created the following subagent/i.test(content)) return null;
+  const match = content.match(/"conversationId"\s*:\s*"([a-zA-Z0-9_-]{1,128})"/);
+  return match && isValidConversationId(match[1]) ? match[1] : null;
+}
+
 // "Claude Opus 5.5 (Medium)" -> "claude-opus-5-5-medium", only used to compare with the response model id.
 export function toModelId(name) {
   return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
@@ -150,7 +170,14 @@ export function createParserState() {
     compactionCount: 0,
     pendingCompactionMark: false,
     history: [],
-    cumulative: { inputTokens: 0, cachedTokens: 0, outputTokens: 0, compactionCalls: 0, compactionTokens: 0 }
+    cumulative: { inputTokens: 0, cachedTokens: 0, outputTokens: 0, compactionCalls: 0, compactionTokens: 0 },
+    pendingSubagents: [],
+    subagents: [],
+    subagentIds: new Set(),
+    lastStepType: null,
+    lastStepStatus: null,
+    lastPlannerHadTools: false,
+    lastPlannerHadSwarmWait: false
   };
 }
 
@@ -159,7 +186,10 @@ function cloneParserState(state) {
     ...state,
     usage: state.usage ? { ...state.usage } : null,
     history: state.history.map(point => ({ ...point })),
-    cumulative: { ...state.cumulative }
+    cumulative: { ...state.cumulative },
+    pendingSubagents: state.pendingSubagents.map(item => ({ ...item })),
+    subagents: state.subagents.map(item => ({ ...item })),
+    subagentIds: new Set(state.subagentIds)
   };
 }
 
@@ -173,6 +203,11 @@ export function feedTranscriptLine(state, line) {
   }
   if (!event || typeof event !== 'object') return;
 
+  if (typeof event.type === 'string') {
+    state.lastStepType = event.type;
+    state.lastStepStatus = typeof event.status === 'string' ? event.status : null;
+  }
+
   if (event.type === 'USER_INPUT') {
     if (isUserMessage(event)) {
       state.userMessageCount += 1;
@@ -183,6 +218,27 @@ export function feedTranscriptLine(state, line) {
       state.responseModel = null;
       state.usage = null;
       state.awaiting = true;
+    }
+  } else if (event.type === 'GENERIC') {
+    const subId = extractCreatedSubagentId(event.content);
+    if (subId && !state.subagentIds.has(subId)) {
+      const pending = state.pendingSubagents.shift() || {};
+      state.subagentIds.add(subId);
+      state.subagents.push({
+        conversationId: subId,
+        role: pending.role || '',
+        typeName: pending.typeName || '',
+        requestedModel: pending.requestedModel || '',
+        errored: false
+      });
+    }
+  } else if (event.type === 'SYSTEM_MESSAGE' && typeof event.content === 'string') {
+    if (state.subagents.length > 0 && /encountered an error|failed to start/i.test(event.content)) {
+      for (const sub of state.subagents) {
+        if (event.content.includes(sub.conversationId)) {
+          sub.errored = true;
+        }
+      }
     }
   } else if (event.type === 'CHECKPOINT') {
     state.compacted = true;
@@ -201,6 +257,18 @@ export function feedTranscriptLine(state, line) {
       state.cumulative.compactionTokens += fields[0] + fields[1] + fields[2];
     }
   } else if (event.type === 'PLANNER_RESPONSE') {
+    const toolCalls = Array.isArray(event.tool_calls) ? event.tool_calls : [];
+    state.lastPlannerHadTools = toolCalls.length > 0;
+    state.lastPlannerHadSwarmWait = toolCalls.some(tc => tc?.name === 'swarm_wait');
+    for (const tc of toolCalls) {
+      if (tc?.name === 'invoke_subagent' && tc.args && typeof tc.args === 'object') {
+        state.pendingSubagents.push({
+          role: unquoteArg(tc.args.Role),
+          typeName: unquoteArg(tc.args.TypeName),
+          requestedModel: unquoteArg(tc.args.Model)
+        });
+      }
+    }
     // Older hosts have no model field; then the setting name is kept as before.
     if (typeof event.model === 'string' && event.model.trim()) {
       state.responseModel = event.model.trim();
@@ -261,6 +329,17 @@ export function finalizeParserState(state) {
     cacheSavingsRate: cumPromptTokens > 0 ? Number(((cum.cachedTokens / cumPromptTokens) * 100).toFixed(1)) : null
   } : null;
 
+  let activityState = 'idle';
+  if (state.lastStepType === 'ERROR_MESSAGE' || state.lastStepStatus === 'ERROR') {
+    activityState = 'error';
+  } else if (state.lastStepType === 'USER_INPUT') {
+    activityState = 'working';
+  } else if (state.lastStepType === 'PLANNER_RESPONSE') {
+    activityState = state.lastPlannerHadTools && !state.lastPlannerHadSwarmWait ? 'working' : 'idle';
+  } else if (state.lastStepType === 'GENERIC') {
+    activityState = state.lastPlannerHadSwarmWait && state.lastStepStatus === 'DONE' ? 'idle' : 'working';
+  }
+
   return {
     modelName,
     modelGroup: matchQuotaGroup(modelName),
@@ -275,7 +354,48 @@ export function finalizeParserState(state) {
     compacted: state.compacted,
     compactionCount: state.compactionCount,
     history: state.history.map(point => ({ ...point })),
-    sessionTotals
+    sessionTotals,
+    subagents: state.subagents.map(item => ({ ...item })),
+    activityState
+  };
+}
+
+export function summarizeChildTranscript(childId, meta, reader, brainDirOverride = null) {
+  const path = getTranscriptPath(childId, brainDirOverride);
+  let parsed = null;
+  if (path) {
+    try {
+      parsed = reader.read(path);
+    } catch {
+      parsed = null;
+    }
+  }
+  const fallbackModel = meta?.model || meta?.requestedModel || null;
+  const modelName = parsed?.modelName || fallbackModel;
+  const modelGroup = parsed?.modelGroup || matchQuotaGroup(modelName);
+  let state = 'idle';
+  if (meta?.killed) {
+    state = 'killed';
+  } else if (meta?.errored || parsed?.activityState === 'error') {
+    state = 'error';
+  } else if (parsed) {
+    state = parsed.activityState === 'working' ? 'working' : 'idle';
+  } else if (meta?.wakeMode) {
+    state = 'idle';
+  }
+  return {
+    conversationId: childId,
+    name: meta?.name || '',
+    role: meta?.role || '',
+    typeName: meta?.typeName || '',
+    modelName,
+    modelGroup,
+    totalUsed: parsed?.totalUsed ?? null,
+    turnCount: parsed?.turnCount ?? 0,
+    compactionCount: parsed?.compactionCount ?? 0,
+    cacheHitRate: parsed?.cacheHitRate ?? null,
+    processedTokens: parsed?.sessionTotals?.processedTokens ?? 0,
+    state
   };
 }
 
