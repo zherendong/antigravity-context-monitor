@@ -4,18 +4,21 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import http from 'node:http';
 import {
+  createSwarmResolver,
   createTranscriptReader,
   getTranscriptPath,
   loadSettings,
   parseQuotaGroups,
   resolveSessionId,
   saveSettings,
-  summarizeChildTranscript
+  summarizeChildTranscript,
+  summarizeSwarm
 } from './lib.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const app = new SidecarApp();
 const transcriptReader = createTranscriptReader();
+const swarmResolver = createSwarmResolver();
 
 app.page('/', () => {
   return readFileSync(join(__dirname, 'index.html'), 'utf-8');
@@ -122,14 +125,19 @@ function handleStatus(params) {
     ? rootParsed.subagents.map(sub => summarizeChildTranscript(sub.conversationId, sub, transcriptReader))
     : [];
 
-  // Optional drilldown: only allow inspecting a child conversation belonging to this bound session.
+  const rawSwarm = session.status === 'valid' ? swarmResolver.resolve(session.id) : null;
+  const swarm = rawSwarm ? summarizeSwarm(rawSwarm, session.id, transcriptReader) : null;
+
+  // Optional drilldown: only allow inspecting a child or swarm member conversation belonging to this bound session.
   const requestedInspect = validContainer && typeof params?.inspectId === 'string' ? params.inspectId : null;
   let inspected = null;
   let activeParsed = rootParsed;
   if (requestedInspect && requestedInspect !== session.id) {
     const matchSub = subagents.find(s => s.conversationId === requestedInspect);
-    if (matchSub) {
-      const childPath = getTranscriptPath(matchSub.conversationId);
+    const matchSwarm = !matchSub && swarm ? swarm.members.find(m => m.conversationId === requestedInspect) : null;
+    const match = matchSub || matchSwarm;
+    if (match) {
+      const childPath = getTranscriptPath(match.conversationId);
       if (childPath) {
         try {
           activeParsed = transcriptReader.read(childPath);
@@ -143,10 +151,12 @@ function handleStatus(params) {
         contextStatus = 'unavailable';
       }
       inspected = {
-        conversationId: matchSub.conversationId,
-        kind: 'subagent',
-        label: matchSub.role || matchSub.typeName || matchSub.conversationId.slice(0, 8),
-        state: matchSub.state
+        conversationId: match.conversationId,
+        kind: matchSub ? 'subagent' : 'swarm',
+        label: matchSub
+          ? (matchSub.role || matchSub.typeName || matchSub.conversationId.slice(0, 8))
+          : (matchSwarm.name || matchSwarm.role || matchSwarm.conversationId.slice(0, 8)),
+        state: match.state
       };
     }
   }
@@ -168,7 +178,8 @@ function handleStatus(params) {
     history: activeParsed?.history ?? [],
     sessionTotals: activeParsed?.sessionTotals ?? null,
     breakdown: activeParsed?.usage || { inputTokens: null, cachedTokens: null, outputTokens: null },
-    subagents
+    subagents,
+    swarm
   };
 }
 

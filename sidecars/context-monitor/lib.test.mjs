@@ -5,6 +5,7 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  createSwarmResolver,
   createTranscriptReader,
   DEFAULT_SETTINGS,
   getBrainDir,
@@ -13,7 +14,8 @@ import {
   parseQuotaGroups,
   parseUsage,
   saveSettings,
-  summarizeChildTranscript
+  summarizeChildTranscript,
+  summarizeSwarm
 } from './lib.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -499,6 +501,62 @@ test('parseUsage extracts spawned subagents and summarizeChildTranscript reads c
     assert.equal(withError.subagents[0].errored, true);
     const errSummary = summarizeChildTranscript(childId, withError.subagents[0], reader, dir);
     assert.equal(errSummary.state, 'error');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('createSwarmResolver and summarizeSwarm resolve coordinator and worker views with member statuses', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cm-swarm-'));
+  try {
+    const coordId = 'coord-1000';
+    const workerId = 'worker-2000';
+    const killedId = 'worker-3000';
+
+    mkdirSync(join(dir, coordId, '.system_generated', 'swarm'), { recursive: true });
+    mkdirSync(join(dir, coordId, '.system_generated', 'logs'), { recursive: true });
+    mkdirSync(join(dir, workerId, '.system_generated', 'logs'), { recursive: true });
+
+    writeFileSync(join(dir, coordId, '.system_generated', 'swarm', 'members.json'), JSON.stringify({
+      title: 'Refactor Auth',
+      members: {
+        coordinator: { conversation_id: coordId, role: 'coordinator', model: 'gemini-4-neon-medium', killed: false },
+        backend: { conversation_id: workerId, role: 'worker', model: 'gemini-4-flash', killed: false },
+        old_helper: { conversation_id: killedId, role: 'worker', model: 'gemini-4-flash', killed: true }
+      }
+    }), 'utf-8');
+
+    writeFileSync(join(dir, coordId, '.system_generated', 'logs', 'transcript.jsonl'),
+      JSON.stringify({ type: 'PLANNER_RESPONSE', model: 'gemini-4-neon-medium', input_tokens: 2000, cache_read_tokens: 40000, output_tokens: 300 }) + '\n',
+      'utf-8');
+    writeFileSync(join(dir, workerId, '.system_generated', 'logs', 'transcript.jsonl'),
+      JSON.stringify({ type: 'PLANNER_RESPONSE', model: 'gemini-4-flash', input_tokens: 1500, cache_read_tokens: 18000, output_tokens: 400, tool_calls: [{ name: 'edit_file', args: {} }] }) + '\n',
+      'utf-8');
+
+    const resolver = createSwarmResolver({ scanTtlMs: 0 });
+    const reader = createTranscriptReader();
+
+    // Coordinator lookup
+    const fromCoord = resolver.resolve(coordId, dir);
+    assert.equal(fromCoord.coordinatorId, coordId);
+    assert.equal(fromCoord.title, 'Refactor Auth');
+    assert.equal(fromCoord.currentMemberName, 'coordinator');
+
+    // Worker reverse lookup
+    const fromWorker = resolver.resolve(workerId, dir);
+    assert.equal(fromWorker.coordinatorId, coordId);
+    assert.equal(fromWorker.currentMemberName, 'backend');
+
+    const summary = summarizeSwarm(fromWorker, workerId, reader, dir);
+    assert.equal(summary.members.length, 3);
+    assert.deepEqual(summary.members.map(m => m.name), ['coordinator', 'backend', 'old_helper']);
+    assert.equal(summary.members[0].state, 'waiting');
+    assert.equal(summary.members[0].totalUsed, 42300);
+    assert.equal(summary.members[1].state, 'working');
+    assert.equal(summary.members[1].isCurrent, true);
+    assert.equal(summary.members[1].totalUsed, 19900);
+    assert.equal(summary.members[2].state, 'killed');
+    assert.equal(summary.members[2].totalUsed, null);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

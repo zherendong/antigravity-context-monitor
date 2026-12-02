@@ -758,6 +758,15 @@
       <div id="subagents-list" class="agents-list"></div>
     </div>
 
+    <!-- Swarm Section (hidden when this session is not part of a Swarm) -->
+    <div id="swarm-wrap" class="agents-wrap">
+      <div class="flex items-center justify-between text-xs text-zinc-400 font-medium">
+        <span id="swarm-title" class="font-semibold text-xs text-zinc-200">Swarm</span>
+        <span id="swarm-summary" class="num text-10 text-zinc-500"></span>
+      </div>
+      <div id="swarm-list" class="agents-list"></div>
+    </div>
+
     <!-- Divider -->
     <div class="divider"></div>
 
@@ -895,9 +904,13 @@ const I18N = {
     helpLabel: '口径说明',
     subagentsTitle: n => `子代理 (${n})`,
     subagentsSummary: (active, totalProcessed) => [active > 0 ? `${active} 运行中` : null, totalProcessed > 0 ? `合计 ${fmt(totalProcessed)}` : null].filter(Boolean).join(' · '),
+    swarmTitle: (title, n) => title ? `Swarm · ${title} (${n})` : `Swarm 成员 (${n})`,
     inspectSubagent: label => `正在查看子代理：${label}`,
+    inspectSwarm: label => `正在查看 Swarm 成员：${label}`,
     backToMain: '返回主会话',
-    agentStates: { working: '运行中', idle: '空闲', error: '异常', killed: '已终止' },
+    agentStates: { working: '工作中', idle: '空闲', waiting: '等待中', error: '异常', killed: '已终止' },
+    swarmRoles: { coordinator: '协调者', worker: '成员', narrator: '旁白', monitor: '监控' },
+    currentBadge: '当前',
     agentCalls: n => `${n} 次调用`,
     status: {
       unbound: '等待绑定会话...',
@@ -968,9 +981,13 @@ const I18N = {
     helpLabel: 'About',
     subagentsTitle: n => `Subagents (${n})`,
     subagentsSummary: (active, totalProcessed) => [active > 0 ? `${active} active` : null, totalProcessed > 0 ? `${fmt(totalProcessed)} total` : null].filter(Boolean).join(' · '),
+    swarmTitle: (title, n) => title ? `Swarm · ${title} (${n})` : `Swarm (${n})`,
     inspectSubagent: label => `Viewing subagent: ${label}`,
+    inspectSwarm: label => `Viewing swarm member: ${label}`,
     backToMain: 'Back to main',
-    agentStates: { working: 'working', idle: 'idle', error: 'error', killed: 'killed' },
+    agentStates: { working: 'working', idle: 'idle', waiting: 'waiting', error: 'error', killed: 'killed' },
+    swarmRoles: { coordinator: 'coordinator', worker: 'worker', narrator: 'narrator', monitor: 'monitor' },
+    currentBadge: 'current',
     agentCalls: n => plural(n, 'call', 'calls'),
     status: {
       unbound: 'Waiting for session binding...',
@@ -1096,17 +1113,24 @@ function renderInspectBanner(inspected) {
     return;
   }
   const dict = t();
-  $('inspect-text').textContent = dict.inspectSubagent(inspected.label || inspected.conversationId);
+  const label = inspected.label || inspected.conversationId;
+  $('inspect-text').textContent = inspected.kind === 'swarm' ? dict.inspectSwarm(label) : dict.inspectSubagent(label);
   $('btn-back-main').textContent = dict.backToMain;
   banner.style.display = 'flex';
 }
 
-function buildAgentRow(item, isActive) {
+function buildAgentRow(item, isActive, { isSwarm = false } = {}) {
   const dict = t();
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = `agent-row${isActive ? ' active' : ''}`;
-  btn.onclick = () => inspectAgent(item.conversationId);
+  btn.onclick = () => {
+    if (isSwarm && item.isCurrent) {
+      clearInspection();
+    } else {
+      inspectAgent(item.conversationId);
+    }
+  };
 
   const left = document.createElement('div');
   left.className = 'agent-left';
@@ -1118,13 +1142,21 @@ function buildAgentRow(item, isActive) {
   meta.className = 'agent-meta';
   const name = document.createElement('div');
   name.className = 'agent-name';
-  name.textContent = item.role || item.name || item.typeName || item.conversationId.slice(0, 8);
+  const displayName = isSwarm
+    ? (item.name || item.role || item.conversationId.slice(0, 8))
+    : (item.role || item.name || item.typeName || item.conversationId.slice(0, 8));
+  name.textContent = isSwarm && item.isCurrent ? `${displayName} (${dict.currentBadge})` : displayName;
   meta.appendChild(name);
 
   const sub = document.createElement('div');
   sub.className = 'agent-sub num';
   const parts = [];
-  if (item.typeName) parts.push(item.typeName);
+  if (isSwarm) {
+    const roleKey = (item.role || '').toLowerCase();
+    parts.push(dict.swarmRoles[roleKey] || item.role || dict.swarmRoles.worker);
+  } else if (item.typeName) {
+    parts.push(item.typeName);
+  }
   if (item.modelName) parts.push(item.modelName);
   if (item.turnCount > 0) parts.push(dict.agentCalls(item.turnCount));
   parts.push(dict.agentStates[item.state] || item.state || dict.agentStates.idle);
@@ -1173,6 +1205,27 @@ function renderSubagents(subagents) {
   list.textContent = '';
   for (const item of subagents) {
     list.appendChild(buildAgentRow(item, inspectedId === item.conversationId));
+  }
+  wrap.style.display = 'block';
+}
+
+function renderSwarm(swarm) {
+  const wrap = $('swarm-wrap');
+  const list = $('swarm-list');
+  if (!swarm || !Array.isArray(swarm.members) || swarm.members.length === 0) {
+    wrap.style.display = 'none';
+    list.textContent = '';
+    return;
+  }
+  const dict = t();
+  const active = swarm.members.filter(m => m.state === 'working').length;
+  const totalProcessed = swarm.members.reduce((sum, m) => sum + (m.processedTokens || 0), 0);
+  $('swarm-title').textContent = dict.swarmTitle(swarm.title, swarm.members.length);
+  $('swarm-summary').textContent = dict.subagentsSummary(active, totalProcessed);
+  list.textContent = '';
+  for (const member of swarm.members) {
+    const isActive = inspectedId ? inspectedId === member.conversationId : member.isCurrent;
+    list.appendChild(buildAgentRow(member, isActive, { isSwarm: true }));
   }
   wrap.style.display = 'block';
 }
@@ -1627,6 +1680,7 @@ function renderContext(data) {
   const dict = t();
   renderInspectBanner(data.inspected);
   renderSubagents(data.subagents);
+  renderSwarm(data.swarm);
   if (data.contextStatus !== 'ready') {
     clearContext(data.contextStatus);
     renderInspectBanner(data.inspected);
@@ -1981,6 +2035,7 @@ async function refreshContextData(options = {}) {
       inspectedId = null;
       clearContext(live.status === 'valid' ? 'unavailable' : live.status);
       renderSubagents([]);
+      renderSwarm(null);
       renderQuota(null);
       return false;
     };
@@ -1991,6 +2046,7 @@ async function refreshContextData(options = {}) {
       inspectedId = null;
       clearContext(binding.status === 'valid' ? 'unavailable' : binding.status);
       renderSubagents([]);
+      renderSwarm(null);
       renderQuota(null);
     }
     await syncSettingsFromServer(forceSettings || !background);

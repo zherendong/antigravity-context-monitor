@@ -6,6 +6,20 @@ This repository is a personal fork of [**`aegithalosss/antigravity-context-monit
 
 ---
 
+## `1.0.3-fork.4`
+
+### Improvements / 改进清单
+
+- **Subagents Context Tracking & Drilldown / 子代理上下文追踪与下钻查看**
+  - Incrementally detects spawned subagents from `invoke_subagent` tool calls and `GENERIC` creation results in `transcript.jsonl`, showing each subagent's role, model, live status (`working` / `idle` / `error`), token usage, and mini progress bar.
+  - Supports clicking any subagent row to inspect its full context breakdown and sparkline, with a one-click `返回主会话` / `Back to main` banner.
+
+- **Native Swarm Support / 原生 Swarm 蜂群成员支持**
+  - Resolves local Swarm rosters from `<appData>/brain/<coordinatorConv>/.system_generated/swarm/members.json` (both from the coordinator window and via reverse lookup from any worker window).
+  - Displays all Swarm members with role badges (`coordinator` / `worker` / `narrator` / `monitor`), live status (`working` / `waiting` / `killed` / `error`), context bars, and click-to-inspect drilldown.
+
+---
+
 ## `1.0.3-fork.3`
 
 ### Improvements / 改进清单

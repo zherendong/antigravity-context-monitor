@@ -3,6 +3,7 @@ import {
   existsSync,
   mkdirSync,
   openSync,
+  readdirSync,
   readFileSync,
   readSync,
   realpathSync,
@@ -396,6 +397,132 @@ export function summarizeChildTranscript(childId, meta, reader, brainDirOverride
     cacheHitRate: parsed?.cacheHitRate ?? null,
     processedTokens: parsed?.sessionTotals?.processedTokens ?? 0,
     state
+  };
+}
+
+function readSwarmRosterFile(filePath, brainDir) {
+  if (!existsSync(filePath)) return null;
+  try {
+    const realBrainDir = realpathSync(brainDir);
+    const realPath = realpathSync(filePath);
+    if (!realPath.startsWith(realBrainDir + sep)) return null;
+    const raw = JSON.parse(readFileSync(realPath, 'utf-8'));
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const membersObj = raw.members && typeof raw.members === 'object' && !Array.isArray(raw.members)
+      ? raw.members
+      : {};
+    const members = [];
+    for (const [name, m] of Object.entries(membersObj)) {
+      if (!m || typeof m !== 'object') continue;
+      const convId = typeof m.conversation_id === 'string' ? m.conversation_id.trim() : '';
+      if (!isValidConversationId(convId)) continue;
+      members.push({
+        name,
+        conversationId: convId,
+        role: typeof m.role === 'string' ? m.role.trim() : '',
+        model: typeof m.model === 'string' ? m.model.trim() : '',
+        killed: Boolean(m.killed),
+        wakeMode: typeof m.wake_mode === 'string' ? m.wake_mode.trim() : ''
+      });
+    }
+    return {
+      title: typeof raw.title === 'string' ? raw.title.trim() : '',
+      members
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function createSwarmResolver({ scanTtlMs = 3000 } = {}) {
+  const scanCache = new Map(); // brainDir -> { builtAt, dirs: string[] }
+
+  function listSwarmCoordinatorDirs(brainDir) {
+    const now = Date.now();
+    const cached = scanCache.get(brainDir);
+    if (cached && now - cached.builtAt < scanTtlMs) return cached.dirs;
+    const dirs = [];
+    try {
+      for (const id of readdirSync(brainDir)) {
+        if (!isValidConversationId(id)) continue;
+        const rosterPath = resolve(brainDir, id, '.system_generated', 'swarm', 'members.json');
+        if (rosterPath.startsWith(brainDir + sep) && existsSync(rosterPath)) {
+          dirs.push(id);
+        }
+      }
+    } catch {}
+    scanCache.set(brainDir, { builtAt: now, dirs });
+    return dirs;
+  }
+
+  function resolveSwarm(validId, brainDirOverride = null) {
+    if (!validId || !isValidConversationId(validId)) return null;
+    const brainDir = brainDirOverride ? resolve(brainDirOverride) : getBrainDir();
+
+    // 1. Coordinator owns <brainDir>/<validId>/.system_generated/swarm/members.json
+    const ownRosterPath = resolve(brainDir, validId, '.system_generated', 'swarm', 'members.json');
+    if (ownRosterPath.startsWith(brainDir + sep)) {
+      const ownRoster = readSwarmRosterFile(ownRosterPath, brainDir);
+      if (ownRoster && ownRoster.members.length > 0) {
+        const self = ownRoster.members.find(m => m.conversationId === validId);
+        return {
+          coordinatorId: validId,
+          title: ownRoster.title,
+          currentMemberName: self?.name || 'coordinator',
+          members: ownRoster.members
+        };
+      }
+    }
+
+    // 2. Worker belongs to another conversation's swarm roster
+    for (const coordId of listSwarmCoordinatorDirs(brainDir)) {
+      if (coordId === validId) continue;
+      const rosterPath = resolve(brainDir, coordId, '.system_generated', 'swarm', 'members.json');
+      const roster = readSwarmRosterFile(rosterPath, brainDir);
+      if (!roster) continue;
+      const self = roster.members.find(m => m.conversationId === validId);
+      if (self) {
+        return {
+          coordinatorId: coordId,
+          title: roster.title,
+          currentMemberName: self.name,
+          members: roster.members
+        };
+      }
+    }
+    return null;
+  }
+
+  return { resolve: resolveSwarm, clear: () => scanCache.clear() };
+}
+
+export function summarizeSwarm(swarm, currentConvId, reader, brainDirOverride = null) {
+  if (!swarm || !Array.isArray(swarm.members)) return null;
+  const roleRank = member => {
+    if (member.killed) return 3;
+    const r = (member.role || '').toLowerCase();
+    if (r === 'coordinator' || member.name === 'coordinator') return 0;
+    if (r === 'narrator' || r === 'monitor' || /^(narrator|monitor)(-\d+)?$/i.test(member.name)) return 2;
+    return 1;
+  };
+  const members = swarm.members.map(m => {
+    const summary = summarizeChildTranscript(m.conversationId, m, reader, brainDirOverride);
+    const state = summary.state === 'idle' ? 'waiting' : summary.state;
+    return {
+      ...summary,
+      name: m.name,
+      role: m.role || (m.name === 'coordinator' ? 'coordinator' : 'worker'),
+      killed: m.killed,
+      isCurrent: m.conversationId === currentConvId,
+      state
+    };
+  });
+  members.sort((a, b) => roleRank(a) - roleRank(b) || a.name.localeCompare(b.name));
+  return {
+    coordinatorId: swarm.coordinatorId,
+    title: swarm.title,
+    currentMemberName: swarm.currentMemberName,
+    members
   };
 }
 
