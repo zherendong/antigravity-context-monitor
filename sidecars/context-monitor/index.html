@@ -378,17 +378,38 @@
     }
     .agents-wrap {
       display: none;
-      margin-top: 12px;
-      padding-top: 10px;
+      margin-top: 14px;
+      padding-top: 12px;
       border-top: 1px solid #27272a;
     }
+    /* Long lists scroll inside a box of about five and a half rows, so the panel keeps its height. */
     .agents-list {
       margin-top: 6px;
       display: flex;
       flex-direction: column;
       gap: 5px;
+      max-height: 250px;
+      overflow-y: auto;
+    }
+    .agents-list.scrollable {
+      padding-right: 4px;
+    }
+    /* A styled scrollbar stays visible; macOS overlay scrollbars would hide that the list scrolls. */
+    .agents-list::-webkit-scrollbar {
+      width: 6px;
+    }
+    .agents-list::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .agents-list::-webkit-scrollbar-thumb {
+      background: #3f3f46;
+      border-radius: 9999px;
+    }
+    .agents-list::-webkit-scrollbar-thumb:hover {
+      background: #52525b;
     }
     .agent-row {
+      flex-shrink: 0;
       width: 100%;
       display: flex;
       align-items: center;
@@ -749,28 +770,10 @@
       </div>
     </div>
 
-    <!-- Subagents Section (hidden when this session has no spawned subagents) -->
-    <div id="subagents-wrap" class="agents-wrap">
-      <div class="flex items-center justify-between text-xs text-zinc-400 font-medium">
-        <span id="subagents-title" class="font-semibold text-xs text-zinc-200">子代理</span>
-        <span id="subagents-summary" class="num text-10 text-zinc-500"></span>
-      </div>
-      <div id="subagents-list" class="agents-list"></div>
-    </div>
-
-    <!-- Swarm Section (hidden when this session is not part of a Swarm) -->
-    <div id="swarm-wrap" class="agents-wrap">
-      <div class="flex items-center justify-between text-xs text-zinc-400 font-medium">
-        <span id="swarm-title" class="font-semibold text-xs text-zinc-200">Swarm</span>
-        <span id="swarm-summary" class="num text-10 text-zinc-500"></span>
-      </div>
-      <div id="swarm-list" class="agents-list"></div>
-    </div>
-
     <!-- Divider -->
     <div class="divider"></div>
 
-    <!-- Bottom Quota Section (Automatically follows Current Window's Model) -->
+    <!-- Quota Section (follows the current window's model); placed above the agent lists so their length never pushes it down -->
     <div>
       <div class="flex items-center justify-between text-xs text-zinc-400 font-medium" style="margin-bottom: 10px;">
         <span id="quota-title" class="font-semibold text-xs text-zinc-200">配额不可用</span>
@@ -818,6 +821,24 @@
         </button>
         <div id="other-quotas-list" class="other-quotas-list" style="display:none;"></div>
       </div>
+    </div>
+
+    <!-- Subagents Section (hidden when this session has no spawned subagents) -->
+    <div id="subagents-wrap" class="agents-wrap">
+      <div class="flex items-center justify-between text-xs text-zinc-400 font-medium">
+        <span id="subagents-title" class="font-semibold text-xs text-zinc-200">子代理</span>
+        <span id="subagents-summary" class="num text-10 text-zinc-500"></span>
+      </div>
+      <div id="subagents-list" class="agents-list"></div>
+    </div>
+
+    <!-- Swarm Section (hidden when this session is not part of a Swarm) -->
+    <div id="swarm-wrap" class="agents-wrap">
+      <div class="flex items-center justify-between text-xs text-zinc-400 font-medium">
+        <span id="swarm-title" class="font-semibold text-xs text-zinc-200">Swarm</span>
+        <span id="swarm-summary" class="num text-10 text-zinc-500"></span>
+      </div>
+      <div id="swarm-list" class="agents-list"></div>
     </div>
 
     <!-- Compact Footer: Help Popover & Language Toggle -->
@@ -1189,12 +1210,44 @@ function buildAgentRow(item, isActive, { isSwarm = false } = {}) {
   return btn;
 }
 
+// The server lists subagents in spawn order. Running ones come first, then the most recently spawned,
+// so the rows visible before the list starts scrolling are the ones still in use.
+function orderSubagents(subagents) {
+  return subagents
+    .map((item, index) => ({ item, index }))
+    .sort((a, b) => Number(b.item.state === 'working') - Number(a.item.state === 'working') || b.index - a.index)
+    .map(entry => entry.item);
+}
+
+// Live refresh calls this every 2.5s. An unchanged list is left as is, so hover state and scroll position stay
+// put; a changed list is rebuilt at the same scroll offset.
+function fillAgentList(list, entries, options) {
+  const signature = JSON.stringify([
+    currentLocale,
+    entries.map(({ item, isActive }) => [item, isActive, getLineK(item.modelGroup || 'default')])
+  ]);
+  if (list.dataset.signature === signature) return;
+  const scrollTop = list.scrollTop;
+  list.textContent = '';
+  for (const { item, isActive } of entries) list.appendChild(buildAgentRow(item, isActive, options));
+  list.scrollTop = scrollTop;
+  list.dataset.signature = signature;
+  list.classList.toggle('scrollable', list.scrollHeight > list.clientHeight);
+}
+
+function clearAgentList(list) {
+  list.textContent = '';
+  list.scrollTop = 0;
+  delete list.dataset.signature;
+  list.classList.remove('scrollable');
+}
+
 function renderSubagents(subagents) {
   const wrap = $('subagents-wrap');
   const list = $('subagents-list');
   if (!Array.isArray(subagents) || subagents.length === 0) {
     wrap.style.display = 'none';
-    list.textContent = '';
+    clearAgentList(list);
     return;
   }
   const dict = t();
@@ -1202,11 +1255,9 @@ function renderSubagents(subagents) {
   const totalProcessed = subagents.reduce((sum, s) => sum + (s.processedTokens || 0), 0);
   $('subagents-title').textContent = dict.subagentsTitle(subagents.length);
   $('subagents-summary').textContent = dict.subagentsSummary(active, totalProcessed);
-  list.textContent = '';
-  for (const item of subagents) {
-    list.appendChild(buildAgentRow(item, inspectedId === item.conversationId));
-  }
+  // Shown before filling, so the overflow check measures the laid-out list.
   wrap.style.display = 'block';
+  fillAgentList(list, orderSubagents(subagents).map(item => ({ item, isActive: inspectedId === item.conversationId })));
 }
 
 function renderSwarm(swarm) {
@@ -1214,7 +1265,7 @@ function renderSwarm(swarm) {
   const list = $('swarm-list');
   if (!swarm || !Array.isArray(swarm.members) || swarm.members.length === 0) {
     wrap.style.display = 'none';
-    list.textContent = '';
+    clearAgentList(list);
     return;
   }
   const dict = t();
@@ -1222,12 +1273,12 @@ function renderSwarm(swarm) {
   const totalProcessed = swarm.members.reduce((sum, m) => sum + (m.processedTokens || 0), 0);
   $('swarm-title').textContent = dict.swarmTitle(swarm.title, swarm.members.length);
   $('swarm-summary').textContent = dict.subagentsSummary(active, totalProcessed);
-  list.textContent = '';
-  for (const member of swarm.members) {
-    const isActive = inspectedId ? inspectedId === member.conversationId : member.isCurrent;
-    list.appendChild(buildAgentRow(member, isActive, { isSwarm: true }));
-  }
   wrap.style.display = 'block';
+  // The server already orders swarm members by role (coordinator first, stopped members last).
+  fillAgentList(list, swarm.members.map(member => ({
+    item: member,
+    isActive: inspectedId ? inspectedId === member.conversationId : member.isCurrent
+  })), { isSwarm: true });
 }
 
 function toggleLocale() {

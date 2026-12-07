@@ -18,6 +18,10 @@ This repository is a personal fork of [**`aegithalosss/antigravity-context-monit
   - Resolves local Swarm rosters from `<appData>/brain/<coordinatorConv>/.system_generated/swarm/members.json` (both from the coordinator window and via reverse lookup from any worker window).
   - Displays all Swarm members with role badges (`coordinator` / `worker` / `narrator` / `monitor`), live status (`working` / `waiting` / `killed` / `error`), context bars, and click-to-inspect drilldown.
 
+- **Fixed Quota Position & Scrollable Agent Lists / 配额区位置固定与子代理列表限高**
+  - The quota section sits directly below the context breakdown, above the subagent and Swarm lists, so its position no longer depends on how many agents a session spawns.
+  - Each agent list shows about five rows and scrolls inside its own box beyond that, with a scrollbar that stays visible. Running subagents are listed first, then the most recently spawned; Swarm members keep their role order. A scrolled list keeps its position across live refreshes.
+
 ---
 
 ## `1.0.3-fork.3`

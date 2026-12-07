@@ -30,7 +30,7 @@
    - **压缩后刷新说明（基于宿主日志观察）**：较新的宿主会在 `CHECKPOINT` 总结记录里写入这三个字段，但它们是压缩调用本身的用量（读的是压缩前的整个上下文），不代表压缩后的上下文大小。因此面板只把它们计入「累计处理」，上下文估算仍等下一条模型回复写入用量后再更新。部分 `CHECKPOINT` 记录不带这些字段。
    - **缺一不可**：三项数字只要缺任何一项或格式不合法，面板都会直接显示等待/不可用状态，**绝不用 `0` 充数**。
 3. **剩余配额（Quota）**：
-   - 底部绿色圆环区域**直接同步显示 Antigravity 官方本机接口的数据**（通过宿主注入本机进程的环境变量 `ANTIGRAVITY_LS_ADDRESS` 与 `ANTIGRAVITY_CSRF_TOKEN`，向本机 Language Server 接口 `/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary` 发起本地请求，并在消除浮点尾数误差后对百分比向下取整，以对齐实测观察到的官方菜单显示）。
+   - 上下文明细下方的绿色圆环区域**直接同步显示 Antigravity 官方本机接口的数据**（通过宿主注入本机进程的环境变量 `ANTIGRAVITY_LS_ADDRESS` 与 `ANTIGRAVITY_CSRF_TOKEN`，向本机 Language Server 接口 `/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary` 发起本地请求，并在消除浮点尾数误差后对百分比向下取整，以对齐实测观察到的官方菜单显示）。
    - 根据当前窗口识别出的模型名，自动展示对应分组的配额（Antigravity 更新后，Argon 不再有单独额度）：
      - **Gemini Models**（Weekly / Five Hour，所有 Gemini 模型含 Argon、Carbon、Neon、Hydrogen、Orchestrator 均走此额度）
      - **Claude and GPT models**（Weekly / Five Hour，Claude 各版本与 GPT 共用该配额池）
