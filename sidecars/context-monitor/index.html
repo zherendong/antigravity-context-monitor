@@ -2,6 +2,7 @@
 <html>
 <head>
   <meta charset="utf-8">
+  <meta name="context-monitor-ui-version" content="">
   <style>
     * {
       box-sizing: border-box;
@@ -348,6 +349,19 @@
       font-size: 10px;
       line-height: 14px;
     }
+    .update-banner {
+      display: none;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 8px;
+      padding: 5px 8px;
+      border-radius: 6px;
+      border: 1px solid rgba(59, 130, 246, 0.4);
+      background: rgba(59, 130, 246, 0.1);
+      color: #93c5fd;
+      font-size: 10px;
+      line-height: 14px;
+    }
     .inspect-banner {
       display: none;
       align-items: center;
@@ -658,6 +672,11 @@
       </span>
     </div>
 
+    <!-- Update Banner (shown when the panel code changed but reloading the page did not load the new version) -->
+    <div id="update-banner" class="update-banner">
+      <span id="update-text">面板已更新 · 关闭并重新打开面板以加载新版本</span>
+    </div>
+
     <!-- Drilldown Banner (shown when inspecting a subagent or swarm member) -->
     <div id="inspect-banner" class="inspect-banner">
       <span id="inspect-text" style="min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"></span>
@@ -889,6 +908,7 @@ const I18N = {
     linePrefix: '提醒线',
     lineTitle: '你自定义的手动压缩提醒线（单位 k tokens），不是模型官方上下文上限。按模型分组保存在本机。',
     compactedBanner: '已压缩 · 等待下一条回复更新上下文',
+    updateBanner: '面板已更新 · 关闭并重新打开面板以加载新版本',
     cached: '缓存读取',
     input: '新增输入',
     output: '上次输出',
@@ -897,7 +917,7 @@ const I18N = {
     untilAuto: '距自动压缩',
     overAuto: '已过自动压缩点',
     autoHint: '下一次调用前大概率会自动压缩',
-    autoTitle: k => `自动压缩点 ≈${k}k：根据本机日志观察到的 Antigravity 自动压缩位置，不是官方数字。\n可在 ~/.gemini/config/context-monitor-settings.json 的 autoCompactLines 里按模型组修改，设为 0 即关闭。`,
+    autoTitle: (k, path) => `自动压缩点 ≈${k}k：根据本机日志观察到的 Antigravity 自动压缩位置，不是官方数字。\n可在 ${path} 的 autoCompactLines 里按模型组修改，设为 0 即关闭。`,
     barTitle: (lineK, autoK) => `刻度：黄色 = 提醒线 ${lineK}k` + (autoK > 0 ? `，红色 = 自动压缩点 ≈${autoK}k` : ''),
     unknownModel: '未知模型',
     tokensSuffix: 'tokens',
@@ -965,6 +985,7 @@ const I18N = {
     linePrefix: 'alert',
     lineTitle: 'Your own compress alert line (in k tokens). Not an official model context limit. Saved locally per model group.',
     compactedBanner: 'Compacted · showing pre-compaction context until next reply',
+    updateBanner: 'Panel updated · close and reopen it to load the new version',
     cached: 'Cache Read',
     input: 'Input',
     output: 'Last Output',
@@ -973,7 +994,7 @@ const I18N = {
     untilAuto: 'Until auto-compact',
     overAuto: 'Past auto-compact point',
     autoHint: 'Likely to auto-compact before the next call',
-    autoTitle: k => `Auto-compaction point ≈${k}k: where Antigravity was observed to auto-compact in local logs, not an official number.\nChange it per model group under autoCompactLines in ~/.gemini/config/context-monitor-settings.json; 0 turns it off.`,
+    autoTitle: (k, path) => `Auto-compaction point ≈${k}k: where Antigravity was observed to auto-compact in local logs, not an official number.\nChange it per model group under autoCompactLines in ${path}; 0 turns it off.`,
     barTitle: (lineK, autoK) => `Ticks: amber = alert line ${lineK}k` + (autoK > 0 ? `, red = auto-compaction point ≈${autoK}k` : ''),
     unknownModel: 'Unknown model',
     tokensSuffix: 'tokens',
@@ -1102,6 +1123,7 @@ function applyStaticLocale() {
   $('lbl-line-prefix').textContent = dict.linePrefix;
   $('line-wrap').title = dict.lineTitle;
   $('compacted-text').textContent = dict.compactedBanner;
+  $('update-text').textContent = dict.updateBanner;
   $('lbl-cached').textContent = dict.cached;
   $('lbl-input').textContent = dict.input;
   $('lbl-output').textContent = dict.output;
@@ -1324,6 +1346,8 @@ const GROUP_DEFAULT_AUTO_LINE_K = { gemini: 500 };
 const memLineK = Object.create(null);
 let autoLineK = null; // { group: k } from server settings; null until loaded
 let serverSettingsLoaded = false;
+// Where the server keeps settings; replaced by the path it reports.
+let settingsFilePath = '~/.gemini/antigravity/sidecar_data/context-monitor/context-monitor/data/settings.json';
 // Both lines are keyed by model family, never by quota pool, so a separate Argon pool cannot move an Argon model
 // off the shared Gemini line. Changing the line in one Gemini window syncs across all windows.
 const lineGroupOf = data => (typeof data?.modelGroup === 'string' && data.modelGroup) || 'default';
@@ -1415,6 +1439,7 @@ async function syncSettingsFromServer(force = false) {
   if (!force && serverSettingsLoaded && now - lastSettingsSyncAt < SETTINGS_SYNC_TTL_MS) return;
   try {
     const res = await post('/api/settings', {});
+    if (typeof res?.settingsPath === 'string' && res.settingsPath) settingsFilePath = res.settingsPath;
     if (res?.settings) {
       applyServerSettings(res.settings);
       lastSettingsSyncAt = Date.now();
@@ -1706,7 +1731,7 @@ function renderAutoCompactRow(total, autoK, compacted) {
   const tone = isPast ? 'text-red-400' : isNear ? 'text-amber-400' : null;
 
   row.style.display = 'flex';
-  row.title = dict.autoTitle(autoK);
+  row.title = dict.autoTitle(autoK, settingsFilePath);
   $('dot-auto').className = isPast ? 'color-dot bg-red' : 'legend-tick legend-tick-auto';
   $('lbl-auto').textContent = isPast ? dict.overAuto : dict.untilAuto;
   $('lbl-auto').className = tone ? `${tone}${isPast ? ' font-medium' : ''}` : 'text-zinc-500';
@@ -2060,6 +2085,30 @@ function renderQuota(group, failed = false) {
   }
 }
 
+// The server stamps the page it serves with a version (index.html's mtime and size plus its own start id), and
+// /api/status reports the version it would serve now. When they differ, the page reloads itself, once per version:
+// if the reloaded page is still the old one (the host kept its own copy), a banner asks to reopen the panel instead.
+const PAGE_UI_VERSION = document.querySelector('meta[name="context-monitor-ui-version"]')?.content || '';
+function reloadIfOutdated(serverVersion) {
+  if (!PAGE_UI_VERSION || typeof serverVersion !== 'string' || !serverVersion || serverVersion === PAGE_UI_VERSION) {
+    return false;
+  }
+  const key = `contextMonitor:reloadedFor:${resolveClientConversationId().id || 'unbound'}`;
+  let canReload = false;
+  try {
+    if (sessionStorage.getItem(key) !== serverVersion) {
+      sessionStorage.setItem(key, serverVersion);
+      canReload = true;
+    }
+  } catch {}
+  if (!canReload) {
+    $('update-banner').style.display = 'flex';
+    return false;
+  }
+  location.reload();
+  return true;
+}
+
 async function post(path, body) {
   const fetchFn = window.sidecar?.fetch || window.fetch;
   const res = await fetchFn(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -2112,6 +2161,7 @@ async function refreshContextData(options = {}) {
         data = await post('/api/status', reqBody);
         if (!isCurrent()) return;
         if (data.conversationId !== binding.id) throw new Error('Session mismatch');
+        if (reloadIfOutdated(data.uiVersion)) return;
         if (inspectedId && !data.inspected) inspectedId = null;
         lastStatusData = data;
         renderContext(data);

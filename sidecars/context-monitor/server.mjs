@@ -4,24 +4,43 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import http from 'node:http';
 import {
+  computeUiVersion,
   createSwarmResolver,
   createTranscriptReader,
+  getLegacySettingsPath,
+  getSettingsPath,
   getTranscriptPath,
   loadSettings,
+  migrateLegacySettings,
   parseQuotaGroups,
   resolveSessionId,
   saveSettings,
+  stampUiVersion,
   summarizeChildTranscript,
-  summarizeSwarm
+  summarizeSwarm,
+  toDisplayPath,
+  watchFilesForChange
 } from './lib.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const app = new SidecarApp();
 const transcriptReader = createTranscriptReader();
 const swarmResolver = createSwarmResolver();
+const INDEX_PATH = join(__dirname, 'index.html');
+// Identifies this server process. A restart changes the UI version, so open panels reload against the new code.
+const BOOT_ID = Date.now().toString(36);
+
+const settingsMigration = migrateLegacySettings();
+if (settingsMigration !== 'skipped') {
+  console.log(`[context-monitor] settings ${settingsMigration === 'moved' ? 'moved' : 'could not be moved'} from ${getLegacySettingsPath()} to ${getSettingsPath()}`);
+}
+// Shown in the panel where it explains how to edit a setting by hand.
+const SETTINGS_DISPLAY_PATH = toDisplayPath(getSettingsPath());
 
 app.page('/', () => {
-  return readFileSync(join(__dirname, 'index.html'), 'utf-8');
+  const version = computeUiVersion(INDEX_PATH, BOOT_ID);
+  console.log(`[context-monitor] served panel page (ui ${version})`);
+  return stampUiVersion(readFileSync(INDEX_PATH, 'utf-8'), version);
 });
 
 function parseLoopbackAddress(raw) {
@@ -179,23 +198,24 @@ function handleStatus(params) {
     sessionTotals: activeParsed?.sessionTotals ?? null,
     breakdown: activeParsed?.usage || { inputTokens: null, cachedTokens: null, outputTokens: null },
     subagents,
-    swarm
+    swarm,
+    uiVersion: computeUiVersion(INDEX_PATH, BOOT_ID)
   };
 }
 
 function handleGetSettings() {
-  return { settings: loadSettings(), persisted: true };
+  return { settings: loadSettings(), persisted: true, settingsPath: SETTINGS_DISPLAY_PATH };
 }
 
 function handlePostSettings(params) {
   if (!params || typeof params !== 'object' || Array.isArray(params)) {
-    return { settings: loadSettings(), persisted: true };
+    return handleGetSettings();
   }
   const hasPatch = ['compressLines', 'autoCompactLines', 'autoRefresh', 'showAllQuotas', 'locale'].some(key => key in params);
   if (!hasPatch) {
-    return { settings: loadSettings(), persisted: true };
+    return handleGetSettings();
   }
-  return saveSettings(params);
+  return { ...saveSettings(params), settingsPath: SETTINGS_DISPLAY_PATH };
 }
 
 app.api('/api/status', handleStatus, 'POST');
@@ -203,5 +223,17 @@ app.api('/api/status', handleStatus, 'GET');
 app.api('/api/quotas', getQuotaSummary, 'POST');
 app.api('/api/settings', handleGetSettings, 'GET');
 app.api('/api/settings', handlePostSettings, 'POST');
+
+// Antigravity restarts this sidecar whenever its process exits (restart_policy "always" in sidecar.json), so exiting
+// once the server code changes on disk brings the new code up within a few seconds, without restarting Antigravity.
+// index.html needs no restart: it is read on every page load.
+try {
+  watchFilesForChange(__dirname, ['server.mjs', 'lib.mjs'], changed => {
+    console.log(`[context-monitor] ${changed.join(', ')} changed; exiting so Antigravity restarts the sidecar`);
+    process.exit(0);
+  });
+} catch (err) {
+  console.log(`[context-monitor] not watching server code for changes: ${err.message}`);
+}
 
 await app.run();

@@ -10,8 +10,10 @@ import {
   renameSync,
   statSync,
   unlinkSync,
+  watch,
   writeFileSync
 } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
 import { basename, dirname, resolve, sep } from 'node:path';
 
@@ -630,6 +632,8 @@ export function createTranscriptReader({ maxEntries = DEFAULT_MAX_CACHE_ENTRIES,
   return { read, clear, get size() { return cache.size; } };
 }
 
+// Antigravity gives each sidecar a data/ directory for state that should persist across runs and exposes its path as
+// ANTIGRAVITY_EXECUTABLE_DATA_DIR. Outside the sidecar runtime the same directory is assumed under ~/.gemini/antigravity.
 export function getSettingsPath(env = process.env) {
   const override = typeof env?.CONTEXT_MONITOR_SETTINGS_PATH === 'string'
     ? env.CONTEXT_MONITOR_SETTINGS_PATH.trim()
@@ -637,7 +641,44 @@ export function getSettingsPath(env = process.env) {
   if (override) {
     return resolve(override);
   }
+  const dataDir = typeof env?.ANTIGRAVITY_EXECUTABLE_DATA_DIR === 'string'
+    ? env.ANTIGRAVITY_EXECUTABLE_DATA_DIR.trim()
+    : '';
+  if (dataDir) {
+    return resolve(dataDir, 'settings.json');
+  }
+  return resolve(homedir(), '.gemini', 'antigravity', 'sidecar_data', 'context-monitor', 'context-monitor', 'data', 'settings.json');
+}
+
+// Versions up to 1.0.3-fork.4 kept settings in Antigravity's customization directory.
+export function getLegacySettingsPath() {
   return resolve(homedir(), '.gemini', 'config', 'context-monitor-settings.json');
+}
+
+// Moves a settings file left at the legacy path to settingsPath, unless settingsPath already exists.
+// Returns 'moved', 'skipped' (nothing to move, or the new file exists) or 'failed'.
+export function migrateLegacySettings(settingsPath = getSettingsPath(), legacyPath = getLegacySettingsPath()) {
+  if (resolve(settingsPath) === resolve(legacyPath) || existsSync(settingsPath) || !existsSync(legacyPath)) {
+    return 'skipped';
+  }
+  try {
+    mkdirSync(dirname(settingsPath), { recursive: true });
+    try {
+      renameSync(legacyPath, settingsPath);
+    } catch {
+      // Across volumes rename fails; copy, then remove the old file once the copy is in place.
+      writeFileSync(settingsPath, readFileSync(legacyPath));
+      unlinkSync(legacyPath);
+    }
+    return 'moved';
+  } catch {
+    return 'failed';
+  }
+}
+
+// Shortens a path under the home directory to ~/..., for showing it in the panel.
+export function toDisplayPath(path, home = homedir()) {
+  return path === home || path.startsWith(home + sep) ? `~${path.slice(home.length)}` : path;
 }
 
 export function isValidLineK(value) {
@@ -783,5 +824,57 @@ export function saveSettings(patch, settingsPath = getSettingsPath()) {
     try { unlinkSync(tmpPath); } catch {}
     return { settings: merged, persisted: false };
   }
+}
+
+// index.html carries this tag; the server fills in the version when it serves the page, and the page compares it with
+// the version /api/status reports to notice that it is outdated.
+export const UI_VERSION_META = '<meta name="context-monitor-ui-version" content="">';
+
+export function stampUiVersion(html, version) {
+  return html.replace(UI_VERSION_META, `<meta name="context-monitor-ui-version" content="${version}">`);
+}
+
+// Changes when index.html changes on disk (mtime or size) or when the server process restarts (bootId).
+export function computeUiVersion(indexPath, bootId) {
+  try {
+    const st = statSync(indexPath);
+    return `${bootId}-${Math.trunc(st.mtimeMs).toString(36)}-${st.size.toString(36)}`;
+  } catch {
+    return bootId;
+  }
+}
+
+// Calls onChange(changedNames) once, after any of the named files in dir differs in content from when watching began.
+// Events are debounced because editors save in several steps, and a save that leaves the bytes unchanged is ignored.
+// Returns a function that stops watching. Throws if the platform cannot watch dir.
+export function watchFilesForChange(dir, names, onChange, { debounceMs = 400 } = {}) {
+  const digest = name => {
+    try {
+      return createHash('sha1').update(readFileSync(resolve(dir, name))).digest('hex');
+    } catch {
+      return null; // missing for a moment while an editor replaces the file
+    }
+  };
+  const initial = new Map(names.map(name => [name, digest(name)]));
+  let timer = null;
+  let fired = false;
+  const watcher = watch(dir, (eventType, filename) => {
+    if (fired || (filename && !initial.has(String(filename)))) return;
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      const changed = names.filter(name => {
+        const now = digest(name);
+        return now !== null && now !== initial.get(name);
+      });
+      if (changed.length > 0) {
+        fired = true;
+        onChange(changed);
+      }
+    }, debounceMs);
+  });
+  return () => {
+    clearTimeout(timer);
+    watcher.close();
+  };
 }
 

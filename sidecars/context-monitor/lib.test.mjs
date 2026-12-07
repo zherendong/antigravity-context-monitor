@@ -1,21 +1,29 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  computeUiVersion,
   createSwarmResolver,
   createTranscriptReader,
   DEFAULT_SETTINGS,
   getBrainDir,
+  getLegacySettingsPath,
+  getSettingsPath,
   loadSettings,
   matchQuotaGroup,
+  migrateLegacySettings,
   parseQuotaGroups,
   parseUsage,
   saveSettings,
+  stampUiVersion,
   summarizeChildTranscript,
-  summarizeSwarm
+  summarizeSwarm,
+  toDisplayPath,
+  UI_VERSION_META,
+  watchFilesForChange
 } from './lib.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -345,6 +353,101 @@ test('settings keep per-group auto-compaction lines, allow 0 to turn one off, an
 
     assert.deepEqual(loadSettings(settingsFile), saved3.settings);
   } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('settings live in the sidecar data directory, and a legacy settings file is moved there once', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cm-settings-path-'));
+  try {
+    assert.equal(getSettingsPath({ CONTEXT_MONITOR_SETTINGS_PATH: join(dir, 'custom.json') }), join(dir, 'custom.json'));
+    assert.equal(getSettingsPath({ ANTIGRAVITY_EXECUTABLE_DATA_DIR: join(dir, 'data') }), join(dir, 'data', 'settings.json'));
+    assert.equal(
+      getSettingsPath({}),
+      join(homedir(), '.gemini', 'antigravity', 'sidecar_data', 'context-monitor', 'context-monitor', 'data', 'settings.json')
+    );
+    assert.equal(getLegacySettingsPath(), join(homedir(), '.gemini', 'config', 'context-monitor-settings.json'));
+
+    const legacy = join(dir, 'config', 'context-monitor-settings.json');
+    const target = join(dir, 'data', 'settings.json');
+    assert.equal(migrateLegacySettings(target, legacy), 'skipped');
+
+    mkdirSync(dirname(legacy), { recursive: true });
+    writeFileSync(legacy, JSON.stringify({ compressLines: { gemini: 250 }, locale: 'en' }));
+    assert.equal(migrateLegacySettings(target, legacy), 'moved');
+    assert.equal(existsSync(legacy), false);
+    assert.equal(loadSettings(target).compressLines.gemini, 250);
+    assert.equal(loadSettings(target).locale, 'en');
+
+    // A file already at the new path wins, and a legacy file that shows up later is left alone.
+    writeFileSync(legacy, JSON.stringify({ locale: 'zh' }));
+    assert.equal(migrateLegacySettings(target, legacy), 'skipped');
+    assert.equal(loadSettings(target).locale, 'en');
+    assert.equal(existsSync(legacy), true);
+    assert.equal(migrateLegacySettings(legacy, legacy), 'skipped');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('toDisplayPath shortens paths under the home directory only', () => {
+  const home = join(tmpdir(), 'home-user');
+  assert.equal(toDisplayPath(join(home, '.gemini', 'x.json'), home), `~${sep}.gemini${sep}x.json`);
+  assert.equal(toDisplayPath(`${home}2${sep}x.json`, home), `${home}2${sep}x.json`);
+  assert.equal(toDisplayPath(join(tmpdir(), 'other', 'x.json'), home), join(tmpdir(), 'other', 'x.json'));
+});
+
+test('the UI version follows index.html and the server start id, and the served page carries it', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cm-ui-version-'));
+  try {
+    const file = join(dir, 'index.html');
+    writeFileSync(file, 'one');
+    const first = computeUiVersion(file, 'boot1');
+    assert.equal(computeUiVersion(file, 'boot1'), first);
+    assert.notEqual(computeUiVersion(file, 'boot2'), first);
+    writeFileSync(file, 'one, edited');
+    assert.notEqual(computeUiVersion(file, 'boot1'), first);
+    assert.equal(computeUiVersion(join(dir, 'missing.html'), 'boot1'), 'boot1');
+
+    const html = readFileSync(join(__dirname, 'index.html'), 'utf-8');
+    assert.equal(html.split(UI_VERSION_META).length - 1, 1, 'index.html must carry the version tag exactly once');
+    const stamped = stampUiVersion(html, 'abc-1-2');
+    assert.ok(stamped.includes('<meta name="context-monitor-ui-version" content="abc-1-2">'));
+    assert.ok(!stamped.includes(UI_VERSION_META));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('watchFilesForChange reports a content change once and ignores rewrites with the same bytes', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cm-watch-'));
+  const calls = [];
+  let stop = () => {};
+  const sleep = ms => new Promise(res => setTimeout(res, ms));
+  try {
+    writeFileSync(join(dir, 'server.mjs'), 'export const a = 1;\n');
+    writeFileSync(join(dir, 'lib.mjs'), 'export const b = 1;\n');
+    let reportChange;
+    const changed = new Promise(res => { reportChange = res; });
+    stop = watchFilesForChange(dir, ['server.mjs', 'lib.mjs'], names => {
+      calls.push(names);
+      reportChange(names);
+    }, { debounceMs: 50 });
+
+    writeFileSync(join(dir, 'server.mjs'), 'export const a = 1;\n');
+    writeFileSync(join(dir, 'notes.txt'), 'not watched');
+    await sleep(400);
+    assert.equal(calls.length, 0);
+
+    writeFileSync(join(dir, 'lib.mjs'), 'export const b = 2;\n');
+    const names = await Promise.race([changed, sleep(5000).then(() => { throw new Error('no change reported'); })]);
+    assert.deepEqual(names, ['lib.mjs']);
+
+    writeFileSync(join(dir, 'server.mjs'), 'export const a = 2;\n');
+    await sleep(400);
+    assert.equal(calls.length, 1, 'reports only the first change');
+  } finally {
+    stop();
     rmSync(dir, { recursive: true, force: true });
   }
 });

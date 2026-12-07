@@ -4,12 +4,6 @@
   "description": "Fork of aegithalosss/antigravity-context-monitor — a community-built, Claude Code-inspired context estimate and quota viewer for Antigravity IDE. (Unofficial, not affiliated with Google or Anthropic)",
   "version": "1.0.3-fork.4",
   "author": "aegithalos",
-  "upstream": "https://github.com/aegithalosss/antigravity-context-monitor",
-  "credits": {
-    "designInspiration": "Claude Code (Anthropic)",
-    "productDesign": "aegithalos",
-    "implementation": "Gemini (3.8 Flash, 4 Argon) & Claude (Sonnet 5.5, Opus 5.5)",
-    "codeAudit": "ChatGPT Astra, Sol 6.1",
-    "forkMaintainer": "zherendong"
-  }
+  "homepage": "https://github.com/aegithalosss/antigravity-context-monitor",
+  "repository": "https://github.com/zherendong/antigravity-context-monitor"
 }

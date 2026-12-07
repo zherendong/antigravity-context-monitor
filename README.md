@@ -40,8 +40,9 @@
 - Antigravity 官方目前没有公布各模型的真实上下文上限和自动压缩触发点。面板上的自动压缩参考线来自本机日志观察（见下文），不是官方数据。
 - 面板右上角的 `of line [ 100 ] k` 是**你自己设定的手动压缩提醒线**（单位为 `k` tokens，可输入范围 `1–5000`）。
 - 初始默认值按额度分组自动设定：**所有 Gemini 模型（含 Argon、Carbon、Orchestrator 等）统一默认 `300`k**、**Claude / GPT 默认 `100`k**。
-- 压缩线按**同一组额度共用一条**，由当前 fork 持久化保存到本机 `~/.gemini/config/context-monitor-settings.json`（同时保留 `localStorage` 与内存回退）：在一个 Gemini 窗口修改后，所有 Gemini 模型都会同步更新，重启后依然保留；Claude 和 GPT 共用另一条。标题里的百分比和 `距提醒线`（距离提醒线剩余量）相对于这条线计算；明细里的百分比是各部分占当前上下文的比例。
-- **自动压缩参考线（fork 新增，基于本机日志观察）**：本机日志里，Gemini 4 系列会话在上下文达到 494k–564k 时被 Antigravity 自动压缩，压缩后下一次调用从 9k–35k 重新开始。因此 Gemini 组默认在 `500`k 画一条红色参考线（折线图虚线、进度条刻度和 `距自动压缩` 一行），超过后提示下一次调用前大概率会自动压缩。Claude 会话在日志里到过 580k 也没有压缩，所以 Claude 组默认不显示。可在 `~/.gemini/config/context-monitor-settings.json` 的 `autoCompactLines` 里按模型组修改（单位 k tokens），设为 `0` 关闭。
+- 压缩线按**同一组额度共用一条**，由当前 fork 持久化保存到本机设置文件（位置见下方「设置文件位置」，同时保留 `localStorage` 与内存回退）：在一个 Gemini 窗口修改后，所有 Gemini 模型都会同步更新，重启后依然保留；Claude 和 GPT 共用另一条。标题里的百分比和 `距提醒线`（距离提醒线剩余量）相对于这条线计算；明细里的百分比是各部分占当前上下文的比例。
+- **自动压缩参考线（fork 新增，基于本机日志观察）**：本机日志里，Gemini 4 系列会话在上下文达到 494k–564k 时被 Antigravity 自动压缩，压缩后下一次调用从 9k–35k 重新开始。因此 Gemini 组默认在 `500`k 画一条红色参考线（折线图虚线、进度条刻度和 `距自动压缩` 一行），超过后提示下一次调用前大概率会自动压缩。Claude 会话在日志里到过 580k 也没有压缩，所以 Claude 组默认不显示。可在设置文件的 `autoCompactLines` 里按模型组修改（单位 k tokens），设为 `0` 关闭。
+- **设置文件位置**：`~/.gemini/antigravity/sidecar_data/context-monitor/context-monitor/data/settings.json`，即 Antigravity 分配给本插件 sidecar 的数据目录（环境变量 `ANTIGRAVITY_EXECUTABLE_DATA_DIR`），面板上 `距自动压缩` 一行的悬停提示会显示本机的实际路径。旧版本把设置放在 `~/.gemini/config/context-monitor-settings.json`，新版启动时会自动搬到新位置。
 - **作者个人样本观察（仅供参考，非官方结论或额度保证）**：
   - 在个人使用样本中观察到，上下文越大，单次回复（尤其是带多步工具调用往返）消耗的配额往往越多。
   - **作者本人日常习惯**：**Argon 和 Claude 通常在 `100k` 以内手动压缩**（在作者个人的少量测试样本中，Claude 在 `60k` 左右时曾观察到单次回复消耗在周额度的 `1%` 以内，但实际消耗受具体任务与工具调用影响，不做保证）；**Gemini 3.8 在作者实测中观察到会在 `250k` 左右触发自动压缩**（默认提醒线设为 `300k`，如希望在之前收到提醒可自行调小）。
@@ -91,9 +92,14 @@ context-monitor/
 
 ![打开 Context Monitor 面板步骤](./03how-to-use.png)
 
+- **代码改动自动生效（热更新）**：适合把插件目录软链到克隆下来的仓库来开发，改完不用重启 Antigravity：
+  - 改 `server.mjs` 或 `lib.mjs`：sidecar 发现代码内容变了会自行退出，Antigravity 在几秒内用新代码把它重新启动。
+  - 改 `index.html`：已打开的面板发现版本变化后会自动刷新；如果刷新后仍是旧页面，面板顶部会提示关闭并重新打开面板。
+  - 改 `sidecar.json`：Antigravity 自己会重启 sidecar（只改文件修改时间不会触发）。
+  - 运行日志在 `~/.gemini/antigravity/sidecar_data/context-monitor/context-monitor/logs/sidecar.log`。
 - **卸载与残留说明**：
   - **卸载顺序**：请**先退出 Antigravity**，再删除本插件的 `context-monitor` 目录，然后重新打开 Antigravity（避免后台服务仍在运行或文件被占用）。
-  - **残留说明**：当前 fork 会将面板配置保存在 `~/.gemini/config/context-monitor-settings.json`（如需清理请一并删除）；宿主的 `localStorage` 中也可能残留回退键（`compressLineK:group:<group>`、`contextMonitor:locale`）或运行日志/缓存。
+  - **残留说明**：Antigravity 会为本插件保留 `~/.gemini/antigravity/sidecar_data/context-monitor/` 目录，面板设置（`data/settings.json`）和运行日志（`logs/`）都在里面，如需清理请一并删除；宿主的 `localStorage` 中也可能残留回退键（`compressLineK:group:<group>`、`contextMonitor:locale`）或运行日志/缓存。
 
 ### 5. 隐私与安全边界
 
@@ -107,6 +113,7 @@ context-monitor/
 - **执行程序员**: Gemini (3.8 Flash, 4 Argon) & Claude (Sonnet 5.5, Opus 5.5)
 - **初版代码审计**: ChatGPT Astra, Sol 6.1
 - **后续版本审计及代笔**: 1.0.3 开始为 Gemini 4 Neon，之前为 Argon
+- **Fork 维护**: zherendong
 
 ### 7. 纪念
 
@@ -137,9 +144,10 @@ An unofficial, local side-panel plugin for Antigravity IDE that displays **estim
 ### 2. About the "Compress Line" (Not an Official Limit)
 
 - Antigravity does not publish official context window limits or auto-compaction thresholds per model. The auto-compaction reference line comes from local log observations (see below), not official data.
-- The `of line [ 100 ] k` input in the top-right corner is **your own custom threshold** (in `k` tokens, range `1–5000`), with quota-group defaults (**`300`k for all Gemini models**, **`100`k for Claude/GPT**). The compress line is shared per quota group and saved in the panel page's `localStorage` (`compressLineK:group:<group>`, now consolidated into `gemini` and `claude` only, with `default` and in-memory fallbacks): changing it in one Gemini window updates it for all Gemini models, while Claude and GPT share their own line. **Persistence across storage origins or restarts is not guaranteed, and other open panels will not immediately sync**.
+- The `of line [ 100 ] k` input in the top-right corner is **your own custom threshold** (in `k` tokens, range `1–5000`), with quota-group defaults (**`300`k for all Gemini models**, **`100`k for Claude/GPT**). The compress line is shared per quota group and saved in this fork's settings file (see "Settings File Location" below), with `localStorage` and in-memory fallbacks: changing it in one Gemini window updates it for all Gemini models and survives restarts, while Claude and GPT share their own line.
 - The header percentage and `Until alert line` are calculated relative to your custom threshold as a personal reminder for when to run `/compact`; breakdown percentages are each part's share of the current context.
-- **Auto-Compaction Reference Line (fork addition, based on local logs)**: In local transcripts, Gemini 4 conversations were auto-compacted by Antigravity at 494k–564k context, and the next call restarted at 9k–35k. The Gemini group therefore shows a red reference at `500`k by default (dashed sparkline line, progress-bar tick, and an `Until auto-compact` row), with a hint once the context is past it. Claude conversations reached 580k without compaction, so that group has no line by default. Change it per model group under `autoCompactLines` in `~/.gemini/config/context-monitor-settings.json` (k tokens; `0` turns it off).
+- **Auto-Compaction Reference Line (fork addition, based on local logs)**: In local transcripts, Gemini 4 conversations were auto-compacted by Antigravity at 494k–564k context, and the next call restarted at 9k–35k. The Gemini group therefore shows a red reference at `500`k by default (dashed sparkline line, progress-bar tick, and an `Until auto-compact` row), with a hint once the context is past it. Claude conversations reached 580k without compaction, so that group has no line by default. Change it per model group under `autoCompactLines` in the settings file (k tokens; `0` turns it off).
+- **Settings File Location**: `~/.gemini/antigravity/sidecar_data/context-monitor/context-monitor/data/settings.json`, the data directory Antigravity assigns to this plugin's sidecar (environment variable `ANTIGRAVITY_EXECUTABLE_DATA_DIR`); the tooltip on the panel's `Until auto-compact` row shows the actual path on your machine. Earlier versions kept settings in `~/.gemini/config/context-monitor-settings.json`; the new version moves that file on startup.
 - **Author's Personal Sample Observations (for reference only, not official limits or guarantees)**: In the author's own usage samples, larger contexts (especially with multi-step tool calls) generally correlated with higher quota drain. The author personally compacts **Gemini 4 Argon and Claude within `100k`** (or around `60k` on Claude, where single-turn drain in a few personal samples was observed within ~1% of weekly quota, though actual usage varies by task). **Gemini 3.8 was observed auto-compacting around `250k`** in the author's live tests.
 
 ### 3. Known Limitations
@@ -160,9 +168,14 @@ An unofficial, local side-panel plugin for Antigravity IDE that displays **estim
 - **Enabling & Opening the Panel**:
   1. After placing the folder, **restart Antigravity**.
   2. Follow steps `1 -> 2 -> 3` shown in `./03how-to-use.png` above: click **① the top-right panel menu icon** ➔ select **② `Extensions`** ➔ click **③ `Context Monitor`**.
+- **Code Changes Take Effect Automatically (Hot Reload)**: Useful when the plugin directory is a symlink to a cloned repository; no Antigravity restart is needed:
+  - `server.mjs` or `lib.mjs`: the sidecar exits once their content changes, and Antigravity starts it again with the new code within a few seconds.
+  - `index.html`: an open panel reloads itself when it sees a new version; if the reloaded page is still the old one, a banner at the top asks you to close and reopen the panel.
+  - `sidecar.json`: Antigravity restarts the sidecar itself (changing only the file's modification time does not trigger it).
+  - Runtime log: `~/.gemini/antigravity/sidecar_data/context-monitor/context-monitor/logs/sidecar.log`.
 - **Uninstallation & Residue**:
   - **Uninstall Order**: First **quit Antigravity**, delete the `context-monitor` plugin directory, and then reopen Antigravity (to avoid the background process still running or locking files).
-  - **Residue Disclosure**: This fork persists panel preferences to `~/.gemini/config/context-monitor-settings.json`; delete that file during uninstall if you also want to clear saved settings. Custom `localStorage` fallback keys (`compressLineK:group:<group>`, `contextMonitor:locale`) and host runtime logs/caches may remain.
+  - **Residue Disclosure**: Antigravity keeps a `~/.gemini/antigravity/sidecar_data/context-monitor/` directory for this plugin, holding the panel settings (`data/settings.json`) and runtime logs (`logs/`); delete it during uninstall if you also want to clear them. Custom `localStorage` fallback keys (`compressLineK:group:<group>`, `contextMonitor:locale`) and host runtime logs/caches may remain.
 
 ### 5. Privacy & Security Boundaries
 
@@ -176,6 +189,7 @@ An unofficial, local side-panel plugin for Antigravity IDE that displays **estim
 - **Implementation**: Gemini (3.8 Flash, 4 Argon) & Claude (Sonnet 5.5, Opus 5.5)
 - **Initial Code Audit**: ChatGPT Astra, Sol 6.1
 - **Follow-up Audits & Release Notes**: Gemini 4 Neon (from v1.0.3), Gemini 4 Argon (previously)
+- **Fork Maintainer**: zherendong
 
 ### 7. In Memory of Argon
 

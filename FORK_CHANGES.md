@@ -22,6 +22,17 @@ This repository is a personal fork of [**`aegithalosss/antigravity-context-monit
   - The quota section sits directly below the context breakdown, above the subagent and Swarm lists, so its position no longer depends on how many agents a session spawns.
   - Each agent list shows about five rows and scrolls inside its own box beyond that, with a scrollbar that stays visible. Running subagents are listed first, then the most recently spawned; Swarm members keep their role order. A scrolled list keeps its position across live refreshes.
 
+- **Hot Reload / 代码改动自动生效**
+  - The sidecar watches `server.mjs` and `lib.mjs` and exits when their content changes; Antigravity starts it again within a few seconds (`restart_policy: "always"`), so server changes no longer need an Antigravity restart.
+  - The server stamps the panel page with a version (`index.html` modification time and size plus the server's start id) and reports the current version in `/api/status`. An open panel that sees a different version reloads itself, once per version; if the reloaded page is still outdated, a banner asks to close and reopen the panel.
+
+- **Settings in the Sidecar Data Directory / 设置文件移到 sidecar 数据目录**
+  - Settings are stored in `settings.json` in the data directory Antigravity assigns to the sidecar (`ANTIGRAVITY_EXECUTABLE_DATA_DIR`, by default `~/.gemini/antigravity/sidecar_data/context-monitor/context-monitor/data/`). On startup, an existing `~/.gemini/config/context-monitor-settings.json` is moved there.
+  - The `距自动压缩` / `Until auto-compact` tooltip shows the settings file's actual path.
+
+- **Manifest Fields / 插件清单字段**
+  - `plugin.json` uses only fields Antigravity reads, since it silently drops unknown top-level fields: the upstream URL moved from `upstream` to `homepage`, `repository` points to this fork, and the `credits` entries are in the README's Credits section, which now also names the fork maintainer.
+
 ---
 
 ## `1.0.3-fork.3`
